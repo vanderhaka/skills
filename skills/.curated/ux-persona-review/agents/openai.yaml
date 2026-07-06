@@ -1,0 +1,4 @@
+interface:
+  display_name: "UX Persona Review"
+  short_description: "15-persona usability audit"
+  default_prompt: "Use $ux-persona-review to run an evidence-backed 15-persona usability audit of the target app."
