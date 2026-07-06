@@ -57,6 +57,7 @@ skills/
     ├── safe-feature-slice/
     ├── skill-repo-maintainer/
     ├── skill-rev/
+    ├── sonnet-handoff/
     ├── tdd-plan-grill/
     ├── ux-persona-review/
     ├── write-goals/
@@ -88,6 +89,7 @@ templates/
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one or more feature slices while preserving invariants, including a `plan-only` mode for dependency-ordered slice plans.
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
+- `sonnet-handoff` — Claude Code planner/coder split for Fable sessions: every code-writing task is dispatched to a Sonnet 5 subagent under an explicit Coding Contract, then independently verified before acceptance.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
 - `ux-persona-review` — run evidence-backed UX and usability audits through 15 persona lenses, with route maps, screenshots, persona notes, findings JSON, and a prioritized UX review report.
 - `write-goals` — draft, critique, or rewrite Codex `/goal` objectives with clear success criteria and safe activation boundaries.

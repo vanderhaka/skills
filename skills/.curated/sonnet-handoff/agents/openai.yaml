@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sonnet Handoff"
+  short_description: "Contract-based code handoff from a Fable planner to Sonnet 5 coders"
+  default_prompt: "Use $sonnet-handoff to contract this code-writing task to a Sonnet 5 subagent and independently verify the result before accepting it."

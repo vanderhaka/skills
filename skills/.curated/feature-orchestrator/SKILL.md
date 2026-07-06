@@ -48,6 +48,7 @@ The main `feature-orchestrator` coordinates these stages and owns the end-to-end
 
 ## Helper Skill Map
 
+- Use `sonnet-handoff` discipline whenever Fable is the session model: implementation workers run on Sonnet 5, worker briefs are the Coding Contracts, and integration applies its verify protocol (scope audit, full read of changed files, orchestrator re-runs gate commands itself). See "Plan Worker Waves" and the worker contract for where this binds.
 - Use `grill-me` in docs mode when product, data, permission, money, state, migration, external contract, or UX decisions need durable documentation before graph planning.
 - Use `codebase-design` when a feature depends on a module boundary, interface shape, seam, adapter, or test-surface decision before graph planning.
 - Use `prototype` when a vague UI, state model, workflow, or data-shape question should be answered with a disposable artifact before production implementation.
@@ -148,6 +149,7 @@ Launch every unblocked node whose dependencies are `DONE` and whose write bounda
 Launch mechanics:
 
 - Launch a wave as concurrent subagent calls through the environment's agent mechanism (agent/task tool, team, or workflow runner) — dispatch all workers in the wave together, not one worker per turn.
+- Model routing: when the active environment is Claude Code and the session model is Fable, every implementation worker MUST be launched on Sonnet 5 (`model: "sonnet"` on the agent call) per the mandatory `sonnet-handoff` protocol. The orchestrator (Fable) never writes node code itself — it plans, briefs, dispatches, verifies, and integrates. The worker brief serves as the node's Coding Contract, so do not write a second contract document per node.
 - Default soft cap: 4 workers per wave. Exceed it only when the user explicitly asks for more parallelism and integration can still verify every report properly.
 - Use isolated worktrees for workers when the environment supports them and write boundaries are tight or shared-state risk is non-trivial.
 
@@ -195,7 +197,7 @@ Workers return concise evidence in `agent-runs/<node>-<attempt>.md`. They do not
 For each worker report:
 
 1. Run a spec pass: verify the report satisfies the node behavior, acceptance criteria, decisions, intentional changes, and previous behavior preservation.
-2. Run a quality pass: verify changed files are inside the assigned write boundary, tests are meaningful, contracts still fit, and no unrelated work was absorbed.
+2. Run a quality pass: verify changed files are inside the assigned write boundary, tests are meaningful, contracts still fit, and no unrelated work was absorbed. In Fable sessions, apply the `sonnet-handoff` verify discipline: read every changed file in full and re-run the gate commands yourself — a worker's pasted output is a claim, not evidence. The orchestrator may apply micro-fixes (≤5 lines) directly; anything larger is re-dispatched to a Sonnet worker with the violation quoted in the amended brief.
 3. Verify RED, GREEN, REFACTOR, and required gates have evidence.
 4. Run integration checks when worker outputs share contracts.
 5. Update `progress.md` only after evidence is accepted.
