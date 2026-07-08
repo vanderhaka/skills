@@ -1,0 +1,38 @@
+# SEO Loop
+
+## What This Skill Does
+
+`seo-loop` runs a project-agnostic SEO growth loop with four modes: MEASURE, ACT, OFFPAGE, and STRATEGY. It keeps SEO work gated by real demand, measurement health, attribution, and one-change-per-ACT discipline.
+
+## Use It When
+
+- An automation or user invokes `$seo-loop` in MEASURE, ACT, OFFPAGE, or STRATEGY mode.
+- You need evidence-backed organic click growth, SEO attribution, or an opportunity board.
+- A project is migrating from the older `seo-growth-loop` workflow.
+- SEO work must avoid repeated tracker churn when owner-action blockers are already recorded.
+
+## How It Works
+
+The skill reads project parameters from the invoking prompt, boots the repo and tracker, checks provider/search environment health without printing secrets, applies mandatory gates, and writes/pushes only the mode-appropriate SEO tracker, ledger, draft, or single ACT implementation change.
+
+Normal runs use `search-env.mjs --check`. The helper's `--ensure` mode is setup-only and may create local private search config plus a shell-source snippet.
+
+## What You Get
+
+- Weekly measurement and attribution reports.
+- Daily gated ACT runs with at most one source change.
+- Draft-only off-page artifacts for owner approval.
+- Monthly strategy verdicts and escalation rules.
+- Idempotent v2 tracker bootstrap and safe search-env helpers.
+
+## Not For
+
+Use `seo-growth-loop` only for legacy projects that have not migrated yet. Do not use this skill for paid ads, live provider mutations, sending outreach, submitting listings, or making ungated scaled-content changes.
+
+## Install
+
+```bash
+$skill-installer install https://github.com/vanderhaka/skills/tree/main/skills/.curated/seo-loop
+```
+
+Restart Codex after installing new skills.

@@ -55,6 +55,7 @@ skills/
     ├── prototype/
     ├── ripple/
     ├── safe-feature-slice/
+    ├── seo-loop/
     ├── skill-repo-maintainer/
     ├── skill-rev/
     ├── sonnet-handoff/
@@ -87,6 +88,7 @@ templates/
 - `prototype` — build disposable UI or logic prototypes to answer design/state questions before production implementation.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one or more feature slices while preserving invariants, including a `plan-only` mode for dependency-ordered slice plans.
+- `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
 - `sonnet-handoff` — Claude Code planner/coder split for Fable sessions: every code-writing task is dispatched to a Sonnet 5 subagent under an explicit Coding Contract, then independently verified before acceptance.

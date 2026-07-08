@@ -1,0 +1,4 @@
+interface:
+  display_name: "SEO Loop"
+  short_description: "Run a gated SEO growth loop with MEASURE, ACT, OFFPAGE, and STRATEGY modes"
+  default_prompt: "Use $seo-loop in ACT mode for the target project, following the skill/tracker contract as the policy source of truth."
