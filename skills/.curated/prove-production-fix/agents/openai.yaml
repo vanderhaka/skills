@@ -1,0 +1,4 @@
+interface:
+  display_name: "Prove Production Fix"
+  short_description: "Loop until the production bug is proven fixed"
+  default_prompt: "Use $prove-production-fix to fix this bug and keep iterating until the original failure is proven fixed in production."
