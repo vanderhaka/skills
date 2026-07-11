@@ -52,19 +52,24 @@ mode you are running, and `references/gates.md` before any ACT run.
    `~/.codex/lessons.md` when present, and the project memory files named in the prompt.
 3. Run the shared search-env check (never print secrets):
    ```bash
-   node "$HOME/.codex/skills/seo-loop/scripts/search-env.mjs" --check
+   node "$HOME/.codex/skills/seo-loop/scripts/search-env.mjs" --check --mode "<MEASURE|ACT|OFFPAGE|STRATEGY>"
    ```
+   The JSON reports `gsc`, `volume`, and `serp` independently and exits non-zero when the
+   selected mode lacks a required provider. Treat missing providers as explicit gates;
+   never infer readiness from a different provider being configured.
 4. Bootstrap/migrate the v2 tracker (idempotent; migrates a v1 tracker if found):
    ```bash
    node "$HOME/.codex/skills/seo-loop/scripts/bootstrap-v2.mjs" --site-url "<SITE_URL>" --goal "<GOAL>"
    ```
 5. Read `docs/seo-loop/tracker.json`. Check `bootstrapContract` (see below) and
    `pauseActEdits`. Check `activeClaims` — never touch files claimed by a non-stale claim.
-6. Evidence order for demand/performance: GSC for the exact property → volume provider
-   (e.g. DataForSEO), always using the target market/locale parameters supplied by the
+6. Evidence order for demand/performance: GSC for the exact property → the built-in
+   DataForSEO volume capability, always using the target market/locale parameters supplied by the
    automation prompt → SerpAPI for SERP shape ONLY (result counts are never volume) →
    source/live-route proof. Before using GSC, confirm the property matches the site URL; if
    credentials resolve to a different property, say so and treat GSC as unavailable.
+   An alternate volume provider requires an explicit equivalent adapter and capability check;
+   its credentials alone do not satisfy the built-in `volume` gate.
 
 ## Bootstrap contract
 

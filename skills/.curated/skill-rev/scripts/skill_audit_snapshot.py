@@ -14,8 +14,12 @@ from pathlib import Path
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".skill-audits"}
 
 
-def run(cmd: list[str], cwd: Path) -> str:
+def run(cmd: list[str], cwd: Path, *, check: bool = False) -> str:
     result = subprocess.run(cmd, cwd=cwd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if check and result.returncode != 0:
+        # Git can echo credential-bearing remote URLs in stderr. Keep the
+        # actionable exit status and command while withholding subprocess output.
+        raise SystemExit(f"Command failed ({result.returncode}): {' '.join(cmd)}")
     return (result.stdout or result.stderr).strip()
 
 
@@ -58,20 +62,27 @@ def compare_installed(repo_skill: Path, installed_skill: Path) -> str:
 
     missing: list[str] = []
     changed: list[str] = []
-    for repo_file in files_under(repo_skill):
-        rel = repo_file.relative_to(repo_skill)
+    repo_files = {path.relative_to(repo_skill): path for path in files_under(repo_skill)}
+    installed_files = {
+        path.relative_to(installed_skill): path for path in files_under(installed_skill)
+    }
+    for rel, repo_file in repo_files.items():
         installed_file = installed_skill / rel
         if not installed_file.exists():
             missing.append(str(rel))
         elif digest(repo_file) != digest(installed_file):
             changed.append(str(rel))
 
-    if missing or changed:
+    extra = sorted(str(rel) for rel in installed_files.keys() - repo_files.keys())
+
+    if missing or changed or extra:
         parts = []
         if missing:
             parts.append(f"missing {len(missing)}")
         if changed:
             parts.append(f"changed {len(changed)}")
+        if extra:
+            parts.append(f"extra {len(extra)}")
         return ", ".join(parts)
     return "matches"
 
@@ -99,8 +110,10 @@ def main() -> int:
     args = parser.parse_args()
 
     root = repo_root(Path(args.repo))
+    fetched_at = "not requested"
     if args.fetch:
-        run(["git", "fetch", "origin", "main"], root)
+        run(["git", "fetch", "origin", "main"], root, check=True)
+        fetched_at = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     installed_dirs = [Path(d).expanduser() for d in (args.installed_dirs or [])]
     timestamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H-%M-%SZ")
@@ -138,6 +151,7 @@ def main() -> int:
         f"- Repo: `{display_path(root)}`",
         f"- HEAD: `{head}`",
         f"- origin/main: `{remote}`",
+        f"- successful fetch time: `{fetched_at}`",
         f"- ahead/behind: `{ahead_behind}`",
         "- installed dirs: "
         + (", ".join(f"`{display_path(d)}`" for d in installed_dirs) if installed_dirs else "`not checked`"),

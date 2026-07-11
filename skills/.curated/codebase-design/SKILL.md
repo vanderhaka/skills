@@ -80,7 +80,3 @@ Next skill:
 - A new adapter exists only because "ports and adapters" sounded clean.
 - A wrapper was added without deleting complexity elsewhere.
 - Domain terms in the interface disagree with project docs or product language.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

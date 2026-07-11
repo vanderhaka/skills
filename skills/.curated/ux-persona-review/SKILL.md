@@ -87,7 +87,7 @@ Use parallel agents for route lanes, persona passes, or verification only when a
    - Deduplicate by underlying user-facing issue, not wording.
    - Preserve which personas noticed each issue.
    - Assign severity from user impact and priority from severity plus frequency.
-   - Write a normalized `findings.json` when practical so future fix planning can parse the report.
+   - Always write valid normalized `findings.json` so future fix planning can parse the report. If evidence collection is blocked, write an empty `findings` array plus a `blocked` array containing the route, reason, and missing evidence; never omit the file.
 
 7. Write `UX-REVIEW.md`.
    - Lead with the verdict and the highest-impact issues.

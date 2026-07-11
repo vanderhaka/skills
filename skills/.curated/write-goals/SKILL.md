@@ -1,6 +1,6 @@
 ---
 name: write-goals
-description: Draft, critique, or rewrite Codex /goal objectives for Goal mode. Use when the user asks to write a goal, turn a fuzzy task into a durable Codex goal, review an existing /goal prompt, decide whether /goal or /plan fits, or define success criteria and checkpoints for long-running Codex work.
+description: Draft, critique, rewrite, or explicitly activate Codex /goal objectives. Use when the user asks to write a goal, turn a fuzzy task into a durable goal, review an existing /goal prompt, decide whether /goal or /plan fits, define success criteria for long-running work, or start/set/activate a goal. Activation occurs only on an explicit request.
 ---
 
 # Write Goals

@@ -1,6 +1,6 @@
 ---
 name: grill-me
-description: Interview the user about a plan or design until reaching shared understanding, while defaulting routine technical and reversible low-risk decisions to established best practice. Use when user wants to stress-test a plan, get grilled on their design, or mentions "grill me". Also use for "grill with docs" — when a feature, refactor, architecture choice, or product/design plan needs material decisions clarified while updating project domain language, assumptions, ADR-worthy decisions, and plans/<feature-slug>/decisions.md as the discussion resolves. Ask only material product, business, risk, or external-contract questions that cannot be safely decided from best practice or repo context.
+description: Interview the user about a plan or design until reaching shared understanding, while defaulting routine technical and reversible low-risk decisions to established best practice. Use when user wants to stress-test a plan, get grilled on their design, or mentions "grill me". Also use for "grill with docs" — when a feature, refactor, architecture choice, or product/design plan needs material decisions clarified while updating project domain language, assumptions, ADR-worthy decisions, and plans/{feature-slug}/decisions.md as the discussion resolves. Ask only material product, business, risk, or external-contract questions that cannot be safely decided from best practice or repo context.
 ---
 
 Interview me relentlessly about the decisions that actually require my judgment. The goal is shared understanding, not making me reinvent common practice.
@@ -87,7 +87,3 @@ Glossary conflicts resolved:
 Scenarios tested:
 Code/docs contradictions:
 ```
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

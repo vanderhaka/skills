@@ -17,10 +17,10 @@ current branch's changes" when one is given:
 > Perform a deep code quality audit of the current branch's changes.
 > Rethink how to structure / implement the changes to meaningfully improve code quality without impacting behavior.
 > Work to improve abstractions, modularity, reduce Spaghetti code, improve succinctness and legibility.
-> Be ambitious, if there is a clear path to improving the implementation that involves restructuring some of the codebase, go for it.
+> Be ambitious: if restructuring would materially improve the implementation, recommend the concrete structure and proof needed without editing during review.
 > Be extremely thorough and rigorous. Measure twice, cut once.
 
-Be ambitious about structural simplification. Do not stop at "this could be a
+Be ambitious about structural simplification recommendations. Do not stop at "this could be a
 bit cleaner." Look for opportunities to reframe the change so that whole
 branches, helpers, modes, conditionals, or layers disappear entirely. Prefer
 the solution that makes the code feel inevitable in hindsight. Assume there is

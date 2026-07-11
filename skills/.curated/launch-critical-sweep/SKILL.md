@@ -214,7 +214,7 @@ Return:
 - `NO CONFIRMED LAUNCH BLOCKER FOUND` if the sweep did not confirm a blocker in the allowed scope.
 - `INCONCLUSIVE` if scope, credentials, missing env, blocked checks, or time prevented a responsible verdict.
 
-Report at most three confirmed blockers. If there are more, report the top three and say the rest should wait until those are fixed and re-run. Do not create a general backlog.
+Report the top three confirmed blockers in full. If there are more, append a compact confirmed-blocker register with `ID | severity | surface | evidence | user impact | required owner/fix`; account for every confirmed blocker without turning non-launch findings into a general backlog.
 
 ## Safe Fix Handoff
 
@@ -343,7 +343,3 @@ Best next verification:
 Confidence:
 [short reason]
 ```
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

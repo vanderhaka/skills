@@ -1,6 +1,6 @@
 ---
 name: wwh
-description: Explain or structure a decision, change, bug, issue, incident, plan, request, or confusing situation using who, what, when, where, how, and why in simple language. Use when the user asks for a plain-English 5W1H breakdown, "who/what/when/where/how/why", simple language, what changed, why a bug matters, what decision is being made, or what someone needs to know.
+description: Structure already-gathered facts as a concise who, what, when, where, how, and why explanation. Use when the user explicitly asks for 5W1H, who/what/when/where/how/why, or wants an existing diagnosis, decision, incident, change, or plan reformatted for a non-specialist. Do not trigger to diagnose, prioritize, or fix an unexplained bug.
 ---
 
 # WWH

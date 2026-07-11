@@ -1,4 +1,7 @@
 interface:
   display_name: "Sonnet Handoff"
-  short_description: "Contract-based code handoff from a Fable planner to Sonnet 5 coders"
-  default_prompt: "Use $sonnet-handoff to contract this code-writing task to a Sonnet 5 subagent and independently verify the result before accepting it."
+  short_description: "Explicit Claude-to-Sonnet coding handoff"
+  default_prompt: "Use $sonnet-handoff to contract this code-writing task to a supported Sonnet runtime and independently verify the result before accepting it."
+
+policy:
+  allow_implicit_invocation: false

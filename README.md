@@ -16,7 +16,7 @@ skill-name/
 └── assets/                   # optional templates/images/fonts/etc.
 ```
 
-The required file is `SKILL.md`. It starts with YAML frontmatter containing only:
+The required file is `SKILL.md`. It starts with YAML frontmatter containing `name` and `description`:
 
 ```yaml
 ---
@@ -25,8 +25,18 @@ description: What this skill does, and the exact situations that should trigger 
 ---
 ```
 
+For an explicit-only Codex skill, keep a concise human-facing description and add this to
+`agents/openai.yaml`:
+
+```yaml
+policy:
+  allow_implicit_invocation: false
+```
+
 Keep `SKILL.md` lean. Put long docs in `references/`, repeatable code in `scripts/`, and output templates or media in `assets/`.
 Each curated skill also has a plain-English `README.md` so humans can quickly understand what the skill is for before installing it.
+
+For model-invoked skills, write the description as trigger metadata: state the capability and one trigger for each genuine branch. For explicit-only skills, set `policy.allow_implicit_invocation: false` in `agents/openai.yaml` and write a concise human-facing summary instead. Codex does not use `disable-model-invocation`; do not publish that frontmatter field.
 
 Primary references used:
 
@@ -39,30 +49,7 @@ Primary references used:
 ```text
 skills/
 └── .curated/
-    ├── ask-james/
-    ├── cap/
-    ├── codebase-design/
-    ├── code-review/
-    ├── constructive-criticism/
-    ├── dashboard-ui-ux/
-    ├── fallow/
-    ├── feature-orchestrator/
-    ├── grill-me/
-    ├── handoff/
-    ├── issue-fix-strategy/
-    ├── launch-critical-sweep/
-    ├── progress/
-    ├── prototype/
-    ├── ripple/
-    ├── safe-feature-slice/
-    ├── seo-loop/
-    ├── skill-repo-maintainer/
-    ├── skill-rev/
-    ├── sonnet-handoff/
-    ├── tdd-plan-grill/
-    ├── ux-persona-review/
-    ├── write-goals/
-    └── wwh/
+    └── <published-skill>/
 scripts/
 └── validate_skills.py
 templates/
@@ -70,9 +57,11 @@ templates/
     └── SKILL.md
 ```
 
+The **Curated Skills** list below is the human-facing publication inventory. The folder set is executable truth, and `scripts/validate_skills.py` requires that every published folder appears exactly once in that list and in `ask-james` inventory mode.
+
 ## Curated Skills
 
-- `ask-james` — route broad or ambiguous work to the right curated skill with one recommendation and one optional alternative.
+- `ask-james` — dispatch broad or ambiguous work to the right curated skill with one recommendation and one optional alternative.
 - `cap` — check, repair safe verification failures, commit exact intended files, and push safely, with fast/dry-run/verify/only/watch/release modes.
 - `codebase-design` — shared architecture discipline for deep modules, clean interfaces, seams, adapters, and test surfaces.
 - `code-review` — harsh unified code review workflow for PRs, diffs, changed files, or plans, including `one` mode for a single high-impact finding and `strict` mode for thermo-nuclear maintainability scrutiny.
@@ -86,13 +75,15 @@ templates/
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
 - `progress` — discover the best real product improvement, get one approval, then execute through a fresh worktree, dependency graph, self-QA, and a demo-ready delivery package.
 - `prototype` — build disposable UI or logic prototypes to answer design/state questions before production implementation.
+- `prove-production-fix` — verify an explicitly authorized production fix through local, deployment, and live evidence without crossing deployment authority boundaries.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one or more feature slices while preserving invariants, including a `plan-only` mode for dependency-ordered slice plans.
 - `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
-- `sonnet-handoff` — Claude Code planner/coder split for Fable sessions: every code-writing task is dispatched to a Sonnet 5 subagent under an explicit Coding Contract, then independently verified before acceptance.
+- `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
+- `ui-ux-fix-sweep` — repair an evidence-backed UX audit in controlled slices and verify every accepted finding.
 - `ux-persona-review` — run evidence-backed UX and usability audits through 15 persona lenses, with route maps, screenshots, persona notes, findings JSON, and a prioritized UX review report.
 - `write-goals` — draft, critique, or rewrite Codex `/goal` objectives with clear success criteria and safe activation boundaries.
 - `wwh` — explain a decision, change, bug, issue, incident, plan, or request in simple who/what/when/where/how/why language, omitting irrelevant sections.

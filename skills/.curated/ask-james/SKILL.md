@@ -1,11 +1,11 @@
 ---
 name: ask-james
-description: Router and inventory helper for James's Codex skill stack. Use when the user asks which skill or workflow to use, says ask James, wants the next best skill, asks to list skills, uses ask-james list, is unsure whether to review/plan/build/commit, or gives a broad task that should be routed before execution.
+description: Dispatch broad or ambiguous work to the right curated skill, or list the complete curated inventory. Use when the user asks which workflow to use, asks for the next best skill, gives an ambiguous task that needs dispatch before execution, asks what curated skills exist, or invokes ask-james list.
 ---
 
 # Ask James
 
-Pick the right skill or flow for the user's situation. This skill is a router, not a replacement for the specialist skills.
+Pick the right skill or flow for the user's situation. This skill is a dispatch layer, not a replacement for the specialist skills.
 
 ## Inventory Mode
 
@@ -22,7 +22,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 
 ### Curated Skill Inventory
 
-- `ask-james` — route broad or ambiguous work to the right curated skill.
+- `ask-james` — dispatch broad or ambiguous work to the right curated skill.
 - `cap` — verify, exact-stage, commit, and push intended work safely.
 - `code-review` — harsh correctness, safety, test, and maintainability review, including `one` mode (single biggest issue) and `strict` mode (thermo-nuclear maintainability scrutiny).
 - `codebase-design` — design deeper modules, cleaner interfaces, seams, adapters, and test surfaces.
@@ -36,11 +36,16 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `progress` — discover and deliver one approved production-ready improvement through a fixed worktree, graph, QA, and demo protocol.
 - `prototype` — build disposable UI or logic experiments before real implementation.
+- `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
 - `safe-feature-slice` — plan and execute risky or narrow feature slices safely, including `plan-only` mode for a planning-only dependency-ordered slice plan.
+- `seo-loop` — run evidence-gated MEASURE, ACT, OFFPAGE, or STRATEGY SEO work.
 - `skill-repo-maintainer` — create, validate, scrub, and publish public-safe skill folders.
 - `skill-rev` — review skill repo changes and push/pull/sync installed skills with the repo.
+- `sonnet-handoff` — coordinate an explicitly requested Claude/Sonnet coding handoff when that runtime is available.
 - `tdd-plan-grill` — stress-test a test-first or feature-orchestrator plan.
+- `ui-ux-fix-sweep` — repair accepted UX findings in controlled, verified slices.
+- `ux-persona-review` — run an evidence-backed read-only UX audit through 15 persona lenses.
 - `write-goals` — draft or critique Codex `/goal` objectives.
 - `wwh` — explain decisions, bugs, plans, or requests in simple who/what/when/where/how/why form.
 
@@ -114,7 +119,7 @@ Do not use it if: <main counter-signal>
 Also viable: <one alternative or "None">
 ```
 
-## Routing Bias
+## Dispatch Bias
 
 - Prefer `issue-fix-strategy` before planning when the input is a pile of findings.
 - Prefer `grill-me` in docs mode before graph planning when product/domain decisions need to survive the chat.
@@ -123,7 +128,3 @@ Also viable: <one alternative or "None">
 - Prefer `safe-feature-slice` for one risky slice.
 - Prefer `cap` only after the work is ready to verify, commit, and push.
 - Prefer discussion over action when the source evidence is too weak to route safely.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

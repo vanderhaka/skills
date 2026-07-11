@@ -2,7 +2,7 @@
 
 ## What This Skill Does
 
-`ask-james` routes a task to the right skill in James's Codex stack. It is the front door when the user is not sure whether to review, plan, grill, build, debug, commit, or hand off.
+`ask-james` dispatches a task to the right skill in James's Codex stack. It is the front door when the user is not sure whether to review, plan, grill, build, debug, commit, or hand off.
 
 It also supports an inventory mode: use `ask-james list` or ask to list skills to see every curated James skill with a quick summary.
 
@@ -16,7 +16,7 @@ It also supports an inventory mode: use `ask-james list` or ask to list skills t
 
 ## How It Works
 
-The skill recommends exactly one next skill by default, with a short reason and one optional alternative when the tradeoff matters. If the user asked only for advice, it stops there. If the user asked to proceed, it continues with the recommended workflow. In list mode, it skips routing and prints the curated skill inventory.
+The skill recommends exactly one next skill by default, with a short reason and one optional alternative when the tradeoff matters. If the user asked only for advice, it stops there. If the user asked to proceed, it continues with the recommended workflow. In list mode, it skips dispatch and prints the curated skill inventory.
 
 ## What You Get
 

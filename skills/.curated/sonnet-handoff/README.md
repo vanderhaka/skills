@@ -2,13 +2,12 @@
 
 ## What This Skill Does
 
-`sonnet-handoff` enforces a planner/coder split for Claude Code sessions running on Fable: Fable plans, writes an explicit Coding Contract, dispatches the implementation to a Sonnet 5 subagent, then independently verifies the result before accepting it. Fable never writes production code directly.
+`sonnet-handoff` is an explicitly invoked planner/coder split for Claude Code sessions running on Fable: Fable plans, writes an explicit Coding Contract, dispatches implementation to an available Sonnet worker, then independently verifies the result. It blocks rather than emulating this provider-specific handoff in another runtime.
 
 ## Use It When
 
-- The session model is Fable and any code-writing task is about to start — features, fixes, tests, refactors, migrations, scripts.
-- The user says "handoff to sonnet", "sonnet contract", "delegate this to sonnet", or similar.
-- A `feature-orchestrator` flow is running under Fable — worker briefs then serve as the Coding Contracts and workers are routed to Sonnet 5.
+- The user explicitly says "handoff to sonnet", "sonnet contract", "delegate this to sonnet", or similar while the session is Fable and a Sonnet worker is available.
+- A `feature-orchestrator` flow is running under Fable and the user explicitly invokes this adapter; worker briefs then serve as the Coding Contracts.
 
 ## How It Works
 

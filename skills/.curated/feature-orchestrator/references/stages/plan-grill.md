@@ -6,7 +6,7 @@ Challenge the canonical feature graph before code is written. This stage is adve
 
 ## Workflow
 
-1. Read `plans/<feature-slug>/plan.md`, `progress.md`, and `decisions.md`. If `plan.md` does not exist, stop and route to `feature-graph-plan` instead of reviewing from memory.
+1. Read `plans/<feature-slug>/plan.md`, `progress.md`, and `decisions.md`. If `plan.md` does not exist, stop this stage and load [`graph-plan.md`](graph-plan.md) in-session before reviewing anything from memory.
 2. Inspect the relevant codebase surface; do not ask questions the repo can answer.
 3. Review the plan across:
    - completeness against the feature brief

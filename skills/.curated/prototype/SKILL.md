@@ -20,13 +20,13 @@ If the branch is ambiguous, infer from the nearby code. Backend/module uncertain
 
 ## Rules
 
-1. Write the question first.
+1. Write the question, observable evidence threshold, decision rule, and cleanup disposition first.
 2. Mark the code as prototype-only in the filename, route, comment, or README.
 3. Use the project's existing runtime and task runner.
 4. Keep persistence out unless persistence is the thing being tested.
 5. Avoid broad abstractions, hardening, and polish.
 6. Surface the important state or variant clearly so the user can judge it.
-7. Capture the answer when the prototype has taught us something.
+7. Capture the answer only when the declared evidence threshold is met; otherwise report the missing evidence.
 8. Delete, isolate, or intentionally promote the useful part when the decision is made.
 
 ## Workflow
@@ -46,10 +46,12 @@ Before building:
 
 ```text
 Prototype question:
+Evidence threshold:
+Decision rule:
 Branch: logic / UI
 Location:
 Run path:
-Cleanup plan:
+Cleanup disposition: delete / isolate / promote named parts
 ```
 
 After building:
@@ -69,7 +71,3 @@ Cleanup or promotion path:
 - Do not add tests unless the prototype has become the real implementation.
 - Do not leave variant switchers, scratch routes, or terminal shells in production paths without an explicit cleanup decision.
 - Do not claim the production feature is done because the prototype works.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

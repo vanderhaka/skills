@@ -1,6 +1,6 @@
 ---
 name: sonnet-handoff
-description: Mandatory Fable-as-planner workflow — hand off every code-writing task to a Sonnet 5 subagent under an explicit Coding Contract, then independently verify the result before accepting it. Fable plans, writes contracts, dispatches, audits, and integrates; Sonnet writes the code and nothing else. Triggers on "handoff to sonnet", "sonnet handoff", "sonnet contract", "delegate this to sonnet", "dispatch to sonnet" — and MUST be invoked before the first code-writing dispatch of any session where Fable is the session model.
+description: Explicit Claude/Fable-to-Sonnet coding handoff with a strict contract and independent verification.
 ---
 
 # Sonnet Handoff
@@ -9,7 +9,7 @@ description: Mandatory Fable-as-planner workflow — hand off every code-writing
 
 Fable owns scope, safety, and verification. Sonnet 5 is the implementation provider, bound by an explicit contract. The contract is Sonnet's complete and only authority — it cannot go rogue because everything outside the contract is a mechanically detectable violation that gets rejected on review, and every claim in its report is independently re-verified by Fable.
 
-This is a Claude Code skill: it binds when the session model is Fable (`claude-fable-5`) and is inert in other environments or under other session models.
+This is an explicitly invoked Claude Code skill. It runs only when the session model is Fable and a Sonnet worker is available. If either capability cannot be verified, stop with `BLOCKED`; do not emulate the handoff in Codex or another runtime.
 
 The anti-rogue design rests on five levers. Keep all five intact in every dispatch:
 
@@ -21,10 +21,10 @@ The anti-rogue design rests on five levers. Keep all five intact in every dispat
 
 ## When To Use
 
-- Any code-writing task while Fable is the session model: features, bug fixes, tests, refactors, migrations, scripts. No size exemption — small tasks get small contracts.
+- An explicitly invoked Sonnet handoff for a code-writing task while Fable is the session model: features, bug fixes, tests, refactors, migrations, or scripts.
 - NOT for: planning, research, architecture, code review, docs/prose, config decisions, or contract-writing. Those stay with Fable.
-- If the user explicitly routes implementation to a different provider (for example a DeepSeek adapter skill), use that adapter instead — this skill governs the default Fable → Sonnet leg.
-- Inside outer frames (`feature-orchestrator`, `safe-feature-slice`, deep pipelines): the outer skill owns slicing and safety gates; this skill owns how each code-writing dispatch is contracted, dispatched, and verified. In `feature-orchestrator` specifically, the worker brief (`references/worker-contract.md`) IS the Coding Contract — do not write a second contract document per node. Just route every implementation worker to Sonnet 5 (`model: "sonnet"`) and apply this skill's VERIFY discipline at the orchestrator's integration stage.
+- If the user explicitly routes implementation to a different provider, use that adapter instead — this skill governs only the explicitly selected Fable-to-Sonnet leg.
+- Inside outer frames (`feature-orchestrator`, `safe-feature-slice`, deep pipelines): use this adapter only when the user explicitly invoked it and the verified runtime exposes the required Sonnet worker. The outer skill still owns slicing and safety gates; this skill owns the provider-specific contract, dispatch, and verification mechanics.
 
 ## Pipeline
 

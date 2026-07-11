@@ -24,7 +24,7 @@ Clear the decisions that would make a feature graph unsafe or ambiguous. This st
    - UX states, error states, empty states, and recovery paths
 4. Ask one material decision at a time when the answer could change scope or safety.
 5. For vague, novel, customer-facing, or design-heavy work, state the intended behavior or design direction before implementation. Record product-changing decisions; record routine safe defaults without turning them into extra interruptions.
-6. Batch routine defaults into 3-5 confirmations when repo conventions or best practice are clear.
+6. Record routine safe defaults without asking. Batch questions only for unresolved choices whose answers could materially change scope, risk, product behavior, or the graph.
 7. Record every answer and safe default in `decisions.md`.
 
 ## Output Shape

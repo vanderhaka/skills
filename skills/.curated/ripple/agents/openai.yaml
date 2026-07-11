@@ -1,4 +1,4 @@
 interface:
   display_name: "Ripple"
   short_description: "Diagnose a bug or rule change and sweep for ripple effects"
-  default_prompt: "Use $ripple to diagnose this trigger (bug or business-rule change) with a tight feedback loop, define the blast radius or rule surface, and search for sibling failures or ripple fixes without broadening into a repo-wide review."
+  default_prompt: "Use $ripple to diagnose this trigger and sweep its bounded blast radius. Stay read-only unless I explicitly asked to fix and sweep; in that mode implement only the original fix and confirmed in-scope siblings."

@@ -1,6 +1,6 @@
 ---
 name: ripple
-description: Diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep with parallel read-only agents when explicitly authorized and available. Bug mode triggers on bug ripple, sibling bugs, what else could break, fix and sweep. Logic mode triggers on logic ripple, business-rule ripple, pricing/tax/GST ripple, entitlement ripple, apply this rule everywhere, find duplicate rule logic, canonicalize. If the trigger is an observed failure, use Bug Mode; if it is an intended rule/invariant change, use Logic Mode.
+description: Diagnose one reported bug or one planned business-rule/invariant change, then sweep its blast radius for confirmed siblings. Use read-only Bug Mode for bug ripple, sibling bugs, or what else could break; use authorized Fix-and-Sweep Mode when the user explicitly asks to implement the original fix and sweep; use Logic Mode for business-rule, pricing/tax, entitlement, apply-everywhere, duplicate-rule, or canonicalization requests.
 ---
 
 # Ripple
@@ -9,7 +9,7 @@ description: Diagnose one reported bug or one planned business-rule/invariant ch
 
 Use this skill when a single trigger — one concrete bug, or one planned business-rule change — is a signal that related failures or inconsistencies exist elsewhere in the codebase. Diagnose the trigger precisely first, then search the same mental-model gap or rule surface for siblings. The default output is a findings-first report and fix menu, not code changes.
 
-Two modes share one engine (intake, read-only contract, blast-radius scoping, parallel lane fanout, evidence bar, verdict vocabulary, report shape, hard stop). They differ only in how the trigger is diagnosed and what the lanes look for.
+The modes share one investigation engine (intake, read-only baseline, blast-radius scoping, parallel discovery lanes, evidence bar, verdict vocabulary, and report shape). Read-only modes stop at the fix menu; Fix-and-Sweep continues only within its explicit implementation authority.
 
 - **Bug Mode**: the trigger is an observed bug, stack trace, failing test, or "what else could break like this?" Diagnose root cause via reproduce/minimize/hypothesize, then sweep for sibling bugs.
 - **Logic Mode**: the trigger is a planned business/domain rule, invariant, pricing/tax/entitlement change, or "apply this everywhere" / "find duplicate rule logic." Map every surface the rule touches, then classify and canonicalize.
@@ -22,7 +22,7 @@ The review posture is strict but bounded. Be blunt about confirmed risk, bad inv
 
 ## Hard Rules (Both Modes)
 
-1. Read-only until the user explicitly approves fixes. Do not edit files, apply patches, commit, deploy, mutate provider state, run migrations, or write generated artifacts during the ripple review.
+1. Read-only unless the invoking request explicitly authorizes Fix-and-Sweep Mode. In read-only Bug/Logic Mode, do not edit files, apply patches, commit, deploy, mutate provider state, run migrations, or write generated artifacts. In Fix-and-Sweep Mode, diagnose first, then implement only the original fix plus confirmed in-scope siblings; deployment, destructive actions, and provider mutation still require their own authority.
 2. Do not spawn subagents unless the user explicitly invoked `$ripple`, said "bug ripple" / "logic ripple", asked for a multi-agent sweep, or otherwise clearly authorized delegation. If the runtime or active policy disallows subagents, use the local fallback and say so.
 3. Keep the search bounded to the blast radius / rule surface. Do not turn one trigger into a repo-wide audit unless the user asks.
 4. Do not print secrets, `.env*` contents, cookies, tokens, customer data, or provider payloads. Use redacted presence checks only when configuration is relevant.
@@ -336,7 +336,7 @@ Return:
 
 ## Fanout Mechanics (Both Modes)
 
-If subagents are available and explicitly authorized, spawn the independent read-only agents in one parallel batch when possible. Use `explorer` agents for codebase questions. Do not assign overlapping write work because this skill is read-only.
+If subagents are available and explicitly authorized, spawn independent read-only discovery agents in one parallel batch when possible. Use explorer roles for codebase questions. Even in Fix-and-Sweep Mode, discovery agents stay read-only; any later implementation uses disjoint write ownership under active policy.
 
 When three or more lanes apply, three agents is the minimum useful fanout for that mode's lane list above. If subagents are unavailable, not authorized, or fail, run the lanes locally as separate passes. Label the report as "single-agent fallback" or "partial fanout" and do not invent consensus.
 
@@ -464,15 +464,15 @@ Hard call: one direct sentence on the real scope.
 - ...
 ```
 
-End either report with a hard stop:
+End a read-only report with a hard stop:
 
 ```text
 Tell me which fixes to apply, for example "fix all", "fix 0 and 2", "research first", or "just the original".
 ```
 
-## If the User Approves Fixes (Both Modes)
+## Authorized Implementation (Both Modes)
 
-The ripple review is complete. Switch into implementation mode for the selected fixes:
+Enter implementation when the user approves a read-only report or explicitly invoked Fix-and-Sweep Mode. For direct Fix-and-Sweep, present the confirmed fix menu before editing and continue without a redundant approval only when its scope matches the original authorization:
 
 1. Preserve unrelated worktree changes.
 2. In Logic Mode, create or update the canonical rule helper/service/model first when the approved fix requires it.

@@ -203,8 +203,8 @@ Also viable:
 ## Output Scaling
 
 - 10 issues or fewer: use the full per-issue template for every issue.
-- More than 10 issues: keep the full template for P0 and P1 issues only. Summarize P2 and P3 issues in one compact table — `ID | Priority | Issue | Fix direction | Routing` — and expand a P2/P3 issue to the full template only when its fix is risky, counterintuitive, or decision-blocked.
-- Compacting never deletes triage judgement: every priority still needs a reason, and a compacted issue that routes onward keeps its ID so regression protections and proof requirements can be derived at planning time.
+- More than 10 issues: keep the full template for P0 and P1 issues only. Summarize P2 and P3 issues in one compact table — `ID | Priority + reason | Issue | Fix direction | Preserve | Proof | Routing` — and expand a P2/P3 issue to the full template only when its fix is risky, counterintuitive, or decision-blocked.
+- Compacting never deletes triage judgement or proof: every priority still needs a reason, and every compacted issue keeps its preservation target, proof requirement, routing, and stable ID.
 - In `Recommended Fix Order`, omit empty waves; collapse to a single wave when sequencing adds nothing.
 
 Issue IDs are the traceability handle for the rest of the flow. When routing to `feature-orchestrator`'s graph-plan stage, every accepted issue ID must map to at least one graph node.
@@ -231,7 +231,3 @@ When useful, include a short confidence note:
 - `Low`: issue source is incomplete or evidence has not been verified.
 
 Confidence should reflect both the fix recommendation and behaviour-preservation confidence, not just whether the new requested path seems plausible.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

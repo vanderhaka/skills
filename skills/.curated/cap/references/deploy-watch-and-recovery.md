@@ -2,6 +2,8 @@
 
 Use this reference for `cap release`, `cap watch`, or a plain `cap` that escalates because release proof is required.
 
+Mode gate: `cap watch` is observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. The recovery loop below runs only in `cap release` or another pushing mode whose current request explicitly authorizes repair commits and push.
+
 ## When to Watch
 
 Run the full deployment watch when:
@@ -26,7 +28,7 @@ Skip silently if `vercel` is unavailable or the repo is not linked.
 
 - Stop the watch when deployment reaches `Ready`, `Error`, or `Canceled`.
 - Treat `Ready` as success.
-- Treat `Error` or `Canceled` as the start of automatic recovery, not the end of the flow.
+- In a mutation-authorized mode, treat `Error` or `Canceled` as the start of bounded recovery. In `cap watch`, report and stop.
 - If the watch cannot run in the background in the current environment, keep it in the foreground until terminal status or the user asks to stop.
 - If the watch runs unusually long, continue reporting state rather than silently stopping.
 

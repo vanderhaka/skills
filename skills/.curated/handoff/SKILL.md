@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: End-of-session handoff that gathers repo status, checks build health, and writes/overwrites HANDOFF.md for next-session continuity. Use when the user asks for a handoff, wrap up, session summary, or what they need for next session.
+description: Persist next-session continuity for an active project by gathering repo status, checking build health, and writing or refreshing HANDOFF.md. Use when the user asks for a project handoff, durable wrap-up, resumable session summary, or a next-session prompt tied to the current repository.
 ---
 
 # Session Handoff
@@ -74,10 +74,6 @@ Next: {one sentence next action}
 - Keep the file under 30 lines; brevity is the point.
 - Only list files relevant to resuming, not every file touched.
 - One HANDOFF.md per project; always overwritten.
-- Add `HANDOFF.md` to `.gitignore` if not already there.
+- Do not edit `.gitignore` automatically. If repository conventions indicate `HANDOFF.md` should remain local and it is not ignored, report the exact suggested ignore entry for the user to approve.
 - Never assume project type; detect from config files.
 - Always include both the copyable next-session prompt and the copyable handoff summary in the final response; do not only say `HANDOFF.md continue`.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

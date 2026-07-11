@@ -1,481 +1,106 @@
 ---
 name: code-review
-description: Harsh unified code review workflow for PRs, current diffs, changed files, focused repo areas, or implementation plans. Use when the user asks for code review, review this branch, audit current changes, find issues, compare reviewers, run a normal or strict review, assess merge safety, decide whether code is ready, wants the single biggest problem, one high-impact finding, or one actionable issue instead of a backlog, or demands a thermo-nuclear code quality review, thermonuclear review, deep code quality audit, or especially harsh maintainability review. For JS/TS reviews, this skill runs the fallow skill for read-only structural analysis before finalizing (mandatory in full and strict modes).
+description: Review code changes or implementation plans for correctness, safety, tests, behavior preservation, and structural quality. Use for a current diff or named-file quick review, a PR/branch/full review, implementation-plan or code-focused design review, merge-readiness assessment, one strongest confirmed issue, or an explicitly strict/thermonuclear maintainability review. For JS/TS, use Fallow as required by mode.
 ---
 
 # Code Review
 
-## Overview
+## Outcome
 
-Run a findings-first code review that combines correctness, security, data safety,
-tests, behavior preservation, and extremely strict structural maintainability.
-Default to read-only review unless the user explicitly asks for fixes, commits,
-deploys, or shipping.
+Produce a read-only, findings-first merge judgment backed by source and runtime evidence. Do not approve code merely because the new path works; protect prior intended behavior and reject material structural drift. Do not edit unless the user separately asks for implementation.
 
-This skill replaces the need for a separate thermo-nuclear review. Every review
-must include the harsh structural lens by default. The job is not to produce a
-long backlog or a polite list of nits. The job is to identify the highest-value
-confirmed issues, explain why they matter, and give a safe fix and verification
-path.
+## Select One Mode
 
-Do not approve code merely because behavior appears correct. If the implementation
-works but makes the codebase harder to reason about, call that out directly.
+| Mode | Trigger | Scope | Required disclosure |
+| --- | --- | --- | --- |
+| `quick` | current diff, named files, or implementation plan, concise review | narrow changed/planned surface | this file |
+| `full` | PR, branch, repo area, merge readiness | all relevant lanes | this file; Fallow for JS/TS |
+| `one` | single biggest/high-impact/actionable issue | strongest confirmed candidate only | [`references/one-mode.md`](references/one-mode.md) |
+| `strict` | strict, thermonuclear, code-judo, deep maintainability | full review plus maximum structural pressure | [`references/strict-structural-bar.md`](references/strict-structural-bar.md); Fallow for JS/TS |
 
-Backticked skill names in this document (`fallow`, `cap`, `safe-feature-slice`,
-`ripple`, `launch-critical-sweep`, `issue-fix-strategy`,
-`feature-orchestrator`) refer to installed skills. Invoke them
-through the active environment's skill mechanism (slash command, skill tool, or
-equivalent).
-
-## Mode Selection
-
-Infer the mode from the user request and repo evidence:
-
-- `quick`: current diff or named files, concise findings only.
-- `full`: broader repo/PR review with parallel lanes and a ranked plan.
-- `one`: return only the single strongest confirmed issue. Load
-  `references/one-mode.md` and follow its read-only operating boundary,
-  evidence bar, single-issue ranking rubric, safe-fix handoff, and the two
-  output shapes (confirmed finding / honest no-finding) exactly. Trigger `one`
-  mode on requests for the single biggest problem, one high-impact finding, or
-  one actionable issue instead of a backlog.
-- `strict`: normal review plus maximum structural pressure. Load
-  `references/strict-structural-bar.md` in addition to the Structural
-  Standards below and apply its core prompt and Primary Review Questions
-  checklist.
-
-When the request is ambiguous (for example "review this" or "normal review"),
-default by scope: `quick` for a current diff or named files, `full` for a PR,
-branch, or repo-area review.
-
-If the request is actually go-live safety, refactor execution, a sibling-bug
-sweep, or shipping, do not force a review mode — route per Specialist Routing.
-
-`code-review` owns the strict maintainability standard directly — there is no
-separate thermo skill to route to. If the user asks for a "thermo",
-"thermo-nuclear code quality review", "thermonuclear review", "deep code
-quality audit", "especially harsh maintainability review", "harsh", "brutal",
-"code-judo", "spaghetti", or "1k-line" review, run this skill in `strict` mode,
-load `references/strict-structural-bar.md`, and apply the structural
-standards below.
+Ambiguous current-diff requests default to `quick`; ambiguous PR/branch/repo requests default to `full`. The disclosed references own the special mode mechanics and output variations; do not duplicate them here.
 
 ## Preflight
 
-Start from the real repo state:
-
-1. Check `pwd`, `git status --short --branch`, and a narrow file tree.
-2. Determine scope:
-   - current branch diff when in a git repo and no scope is given
-   - named files/directories when provided
-   - current working tree when the user says current changes
-   - plan/doc artifacts when reviewing an implementation plan
-3. Read local instructions, relevant docs, manifests, configs, changed files,
-   nearby tests, schemas/migrations, route maps, and public contracts as needed.
-4. Exclude secrets, `.env*` values, generated output, dependencies, and private
-   credential sections from broad reads.
-5. For framework, SDK, provider, browser, payment, auth, or cloud behavior that
-   may have changed, verify against current primary/official docs before treating
-   the claim as confirmed.
-6. For TypeScript/JavaScript repos or meaningful JS/TS diffs, run the `fallow`
-   skill before finalizing the review. Mandatory for `full` and `strict` modes.
-   For `quick` and `one` modes it may be skipped when structural analysis would
-   add nothing (for example, a few-line diff in one file). Every JS/TS review
-   must still include the Fallow evidence line — as a result, or as
-   `skipped, <reason>`.
-
-If the workspace is not a git repo, say so and review the provided files/artifacts
-directly.
-
-## Risk Tier
-
-Classify the review target before ranking findings:
-
-- Tier 1: money, auth, ownership, data loss, destructive writes, accepted records,
-  migrations, webhooks, state transitions, customer-visible records.
-- Tier 2: external integrations, queues, background jobs, admin workflows,
-  deployment/env behavior, shared domain services.
-- Tier 3: low-risk UI display, copy, simple filters, simple local logic.
-
-Tier 1 requires stronger evidence, stricter blocking calls, tests or runtime proof,
-and explicit preserved-behavior reasoning. For non-destructive local/test
-migrations needed to verify a Tier 1 path, run them when safe and available.
+1. Check `pwd`, `git status --short --branch`, relevant diff/base, and a narrow tree.
+2. Read repo instructions, changed files in full, nearby tests, public contracts, schema/migrations, configs, and docs needed to understand intended behavior.
+3. Record previous intended behaviors, requested intentional changes, and the realistic unsafe outcomes before ranking findings.
+4. Classify risk: `T1` money/auth/ownership/data/destructive/state/migration/webhook/customer records; `T2` integrations/jobs/admin/deploy/shared domain; `T3` display/copy/simple local logic.
+5. Verify current framework/provider claims against primary current docs. Exclude secrets, raw `.env*`, dependencies, and generated output from broad reads.
+6. For JS/TS, invoke `fallow` in `audit` mode for changed-code review or the suitable broad mode for repo review. It is mandatory in `full` and `strict`; in `quick`/`one`, record `skipped` and a concrete reason when it would add no evidence.
 
 ## Review Lanes
 
-Use the smallest set of lanes that fits the scope. For non-trivial reviews, run
-independent lanes in parallel when tools and active policy allow it; otherwise run
-them locally as separate passes.
+Run only applicable lanes, concurrently when active policy permits and scopes are independent:
 
-1. Correctness and runtime behavior
-   - broken logic, edge cases, async ordering, stale state, error handling
-   - API/route/server/client boundary failures
-   - regression against previous intended behavior
+- correctness/runtime and regression against prior behavior;
+- security, auth, tenant/ownership, privacy, and secret exposure;
+- money, state transitions, data, migrations, webhooks, queues, and integrations;
+- tests and missing browser/runtime/provider/boundary proof; and
+- structural maintainability.
 
-2. Security, auth, ownership, and privacy
-   - missing auth/role/tenant checks
-   - trusted client input
-   - insecure tokens, links, downloads, storage, or data exposure
-   - secret leakage in code, logs, tests, or docs
+Treat Fallow output as an inspection map, not an automatic finding. Confirm tool signals in source. A tool/config failure is evidence debt, not a product defect.
 
-3. Money, state, data, migrations, and integrations
-   - double charge, missed charge, wrong amount, fulfillment mismatch
-   - illegal state transitions, stale writes, non-atomic partial updates
-   - webhook signature/idempotency/retry gaps
-   - unsafe migrations, schema drift, RLS/policy mismatch, queue/cron drift
+## Structural Bar
 
-4. Tests and verification gaps
-   - missing regression tests for changed behavior
-   - weak mocks or snapshots that do not prove the real boundary
-   - test/prod fixture gaps
-   - missing browser/runtime/provider proof for user-visible or integration paths
+All modes evaluate conceptual load, ownership/boundaries, file growth, control-flow shape, type cleanliness, orchestration, and real-boundary tests. Prefer direct typed models, explicit boundaries, cohesive modules, atomic state changes, and tests at the real failure surface. A structural finding must name the concrete maintenance mechanism; style taste alone is not a finding.
 
-5. Structural maintainability
-   - apply the Structural Standards section below
+The strict-mode reference is the authoritative detailed structural checklist; this file owns only the universal categories and evidence bar.
 
-6. JS/TS structural analysis
-   - run the Fallow Evidence Lane below when JS/TS is in scope
+## Evidence And Ranking
 
-## Fallow Evidence Lane
+A reported finding needs exact file/line or runtime evidence, a concrete failure or maintenance mechanism, impact, focused fix direction, verification, confidence, and the previous intent the fix must preserve. Label incomplete claims `Hypothesis` and keep them outside blocker lists.
 
-Fallow answers graph-level questions that linters and context-window reading
-miss: unused files/exports, unused or unlisted dependencies, circular imports,
-duplicated logic, complexity hotspots, and architecture-boundary drift. It
-applies when the review includes a TypeScript/JavaScript package, frontend
-workspace, Node service, or JS/TS tooling surface.
+Rank:
 
-The `fallow` skill is the canonical path and owns the mechanics: command
-selection, adopted-vs-unadopted handling, monorepo/production scoping,
-read-only rules, and output interpretation. Follow that skill rather than
-improvising commands. If the skill or its runner is unavailable and you fall
-back to manual commands, report the fallback in the evidence line.
+1. confirmed correctness/security/money/auth/data/destructive/migration/launch failures;
+2. likely user-visible or operational regressions;
+3. missing T1 invariant/ownership/state protection;
+4. material structural regression or visible dramatic simplification;
+5. realistic serious test gaps; then performance/observability/DX.
 
-Review-specific rules:
+Do not pad. In `one` mode, follow its reference and return exactly one confirmed issue or its honest no-finding shape.
 
-- Ask for `audit` mode for changed-code or PR review; `full`, `dead-code`,
-  `dupes`, or `health` mode for broad maintainability review.
-- Treat output as a map of where to inspect, not as automatic findings. Apply
-  the fallow skill's classification (confirmed finding, policy/config issue,
-  inherited backlog, false positive). Only confirmed findings enter the main
-  findings list; the rest go to `Open Questions / Assumptions` or residual
-  risk unless they block the review itself.
-- In changed-code review, prioritize: `fail` verdicts, unresolved imports and
-  unlisted dependencies, then new unused files/exports/dependencies, new
-  boundary violations or cycles, new high-complexity functions, and new
-  duplicate logic introduced by the change.
-- In broad maintainability review, use full-repo output to pick the highest
-  leverage files first, then inspect the source for simpler designs. Do not
-  flood the review with a raw inventory of every unused export or clone group.
-- A Fallow runtime/config error is not a product finding. Report the failed
-  command and reason, then continue from source, tests, and repo evidence. If
-  an unadopted repo produces a noisy first-run backlog, stop using it as a
-  gate and summarize the adoption need separately.
+## Approval Gate
 
-In every JS/TS review summary, include one line. If this line is missing, the
-code review is incomplete:
+`PASS` requires no confirmed high-impact failure, no unjustified T1 proof gap, no clear architecture-boundary leak, no material spaghetti/optionality/wrapper growth, no unjustified 1,000-line threshold crossing, and no visible simpler structure that materially reduces risk. Otherwise return `PASS WITH RISKS`, `FAIL`, or `BLOCKED` and explain the unmet criterion.
 
-```text
-Fallow / structural-analysis evidence: <command> -> <pass|warn|fail|skipped>, <top signal or reason skipped>
-```
+Severity:
 
-When a Fallow-backed issue becomes a finding, cite the actual source file/line
-and explain the real maintainability or correctness impact. Do not cite only
-the tool name.
-
-## Structural Standards
-
-Apply these standards to every meaningful review, not only to explicitly strict
-reviews. Each standard lists what to flag and the preferred remedy direction.
-
-### 1. Be ambitious about structural simplification
-
-Look for code-judo moves: restructurings that preserve behavior while making
-the implementation dramatically simpler, smaller, and more direct. Do not stop
-at "this could be a bit cleaner," and do not rubber-stamp an implementation
-that works but leaves the codebase messier.
-
-- Flag: complicated implementations where a cleaner reframing could delete
-  whole categories of complexity; refactors that move code around without
-  reducing the number of concepts a reader must hold in their head.
-- Remedy: prefer deleting whole branches, helper layers, modes, flags, or
-  concepts over polishing them; reframe the state model so conditionals
-  disappear instead of getting centralized.
-
-### 2. Treat 1000-line file growth as a presumptive blocker
-
-Do not let a PR push a file from under 1000 lines to over 1000 lines without a
-very strong structural reason.
-
-- Flag: any diff that crosses the threshold, especially when the new code could
-  be split out.
-- Remedy: extract helpers, subcomponents, services, or modules before accepting
-  sprawl; explicitly ask whether the code should be decomposed first. Waive
-  only when the file has a compelling ownership reason and remains clearly
-  organized.
-
-### 3. Reject spaghetti growth
-
-Treat "weird if statements in random places" as a design problem, not a style
-nit. Call out changes that make surrounding code harder to reason about, even
-if they technically work.
-
-- Flag: new conditionals bolted onto unrelated code paths; one-off booleans,
-  nullable modes, optional flags, or special cases complicating existing
-  control flow; narrow edge-case handling dropped into the middle of an already
-  busy function; "temporary" branching likely to become permanent debt.
-- Remedy: push complexity into a dedicated model, helper, state machine, policy
-  object, module, or boundary; replace condition chains with a typed model,
-  explicit dispatcher, or state machine; collapse duplicate branches into one
-  clearer flow.
-
-### 4. Prefer direct, boring, maintainable code
-
-Treat brittle, ad-hoc, magical, or overly generic behavior as a quality
-problem, and be skeptical of generic mechanisms that hide simple data-shape
-assumptions.
-
-- Flag: thin abstractions, identity wrappers, pass-through helpers, or
-  indirection layers that do not buy clarity.
-- Remedy: delete wrappers that do not meaningfully clarify the API; keep the
-  direct flow unless the abstraction removes real complexity.
-
-### 5. Push hard on type and boundary cleanliness
-
-- Flag: unnecessary optionality, `unknown`, `any`, cast-heavy code, loose
-  ad-hoc object shapes, or silent fallbacks that paper over an unclear
-  invariant.
-- Remedy: explicit typed models, shared contracts, schemas, or discriminated
-  shapes; make the boundary explicit so the control flow gets simpler.
-
-### 6. Keep logic in the canonical layer
-
-- Flag: feature logic leaking into shared paths, UI-specific logic leaking into
-  services, implementation details leaking through APIs, and copy-pasted or
-  bespoke helpers where a canonical utility already exists.
-- Remedy: move logic to the package, service, or module that already owns the
-  concept; reuse the canonical helper; change the ownership boundary so the
-  feature becomes a natural extension of an existing abstraction.
-
-### 7. Treat avoidable orchestration complexity as a design smell
-
-Do not over-index on micro-optimizations, but do flag orchestration that makes
-correctness and recovery harder to reason about.
-
-- Flag: independent work serialized for no good reason; partial-update logic
-  that leaves state less atomic than necessary; tests that mock away the
-  boundary where the regression is likely to happen.
-- Remedy: parallelize independent work when that also simplifies the flow;
-  restructure related updates into a more atomic shape; add regression tests
-  at the real boundary rather than only asserting mocked internals.
-
-Do not be satisfied with "maybe rename this" feedback when the real issue is
-structural. Do not be satisfied with a merely cleaner version of the same messy
-idea if there is a plausible path to a much simpler idea.
-
-## Evidence Bar
-
-Only report findings that are confirmed or strongly evidenced. A finding needs:
-
-- specific file/line, hunk, runtime, test, schema, or documentation evidence
-- a concrete failure mode or maintainability regression
-- user, operator, data, security, money, deploy, or future-maintenance impact
-- a focused fix direction
-- the verification needed to prove the fix
-
-Do not pad with low-value style nits. Do not invent a finding to satisfy the
-shape. Label `Hypothesis` when the evidence is incomplete and keep hypotheses out
-of blocker lists unless verification is cheap and important.
-
-For structural findings, the concrete failure mode may be future-maintenance
-impact: more branches to reason about, unclear invariants, wrong ownership,
-larger blast radius, or avoidable coupling. Still ground it in specific code.
-
-## Ranking
-
-Rank by this order unless the user requested a specific lens:
-
-1. P0/P1 correctness, security, money, auth, data loss, destructive action,
-   migration, or launch-blocking workflow failures.
-2. High-likelihood user-visible or operational regressions.
-3. Missing invariant/ownership/state protections around Tier 1 behavior.
-4. Structural regressions that make the codebase materially harder to reason
-   about.
-5. Missed opportunities for dramatic simplification where the simpler structure
-   is visible and materially safer.
-6. Test gaps that hide a realistic serious regression.
-7. Performance, observability, DX, and maintainability concerns.
-
-For `one` mode, return only the strongest confirmed issue per the ranking
-rubric in `references/one-mode.md`. For `full` mode, keep the list high-signal
-and deduplicated.
-
-## Approval Bar
-
-Do not approve merely because behavior seems correct. The bar for approval is:
-
-- no confirmed correctness, security, ownership, money, data, migration, webhook,
-  or launch-safety blocker
-- no clear structural regression
-- no obvious missed opportunity to make the implementation dramatically simpler
-  when such a path is visible
-- no unjustified file-size explosion
-- no obvious spaghetti growth from special-case branching
-- no hacky or magical abstraction that makes the code harder to reason about
-- no unnecessary wrapper/cast/optionality churn obscuring the real design
-- no clear architecture-boundary leak or avoidable canonical-helper duplication
-- no missed opportunity for an obvious decomposition that would materially improve
-  maintainability
-- no missing verification for a realistic serious regression
-
-Treat these as presumptive blockers unless the author can justify them clearly:
-
-- the PR preserves a lot of incidental complexity when there is a plausible
-  code-judo move that would delete it
-- the PR pushes a file from below 1000 lines to above 1000 lines
-- the PR adds ad-hoc branching that makes an existing flow more tangled
-- the PR solves a local problem by scattering feature checks across shared code
-- the PR adds an unnecessary abstraction, wrapper, or cast-heavy contract that
-  makes the design more indirect
-- the PR duplicates an existing helper or puts logic in the wrong layer when there
-  is a clear canonical home
-- the PR lacks tests or runtime proof for Tier 1 behavior
-
-If those conditions are not met, leave explicit, actionable feedback and push for
-a cleaner decomposition.
-
-## Specialist Routing
-
-Keep only genuinely different workflows standalone:
-
-- Use the `fallow` skill inside JS/TS code review as the structural evidence
-  lane — mandatory for `full` and `strict` modes, skippable with a stated
-  reason for `quick` and `one`.
-- Use `launch-critical-sweep` for go-live, release readiness, catastrophic-risk,
-  or "is this safe to launch?" questions.
-- Use `safe-feature-slice` for one narrow fix or hardening task on a risky
-  surface once the finding is clear, or when the user wants behavior-preserving
-  refactor/cleanup with characterization tests and implementation.
-- Use `ripple` in bug mode after diagnosing one concrete bug when similar
-  sibling bugs may exist.
-- Use `issue-fix-strategy` when the review produces multiple findings with mixed
-  priorities and the user needs an executive triage, fix order, and routing call
-  before implementation.
-- Use `feature-orchestrator` when the required fixes are already clear but span
-  multiple slices, files, or waves and should run as a tracked dependency graph
-  with parallel workers.
-- Use `cap` when the user asks to verify, commit, push, deploy, or finish the
-  branch.
-
-There is no separate thermo-nuclear skill to route to. The harsh structural
-review bar lives here — run `strict` mode and load
-`references/strict-structural-bar.md`.
-
-When routing to a non-review workflow, explain the reason in one line and continue
-with the specialist only if the current request clearly matches it.
-
-## Subagent Pattern
-
-Use subagents only when available and allowed by the active environment/user
-instructions. Keep the critical path local and delegate independent lanes.
-
-Good lanes to delegate:
-
-- correctness/runtime
-- auth/ownership/security
-- money/state/webhooks/migrations
-- tests/verification gaps
-- structural maintainability and code-judo opportunities
-- JS/TS Fallow structural analysis through the `fallow` skill, when the repo or diff is in scope
-- skeptical dedupe/false-positive pass
-
-Brief each agent with role, exact scope, read/write boundary, files or artifacts
-to inspect, evidence standard, and concise report format. Review is read-only by
-default, so agents should not edit files unless the user explicitly requested
-implementation and the write sets are disjoint.
+- `BLOCKER`: should not merge as-is.
+- `MAJOR`: should fix before merge unless consciously accepted.
+- `MODERATE`: real schedulable issue with understood risk.
+- `MINOR`: include only when it is still material and no stronger issue displaces it.
 
 ## Output
 
-Lead with findings. Use this shape:
+Lead with ranked findings:
 
-```markdown
-Findings
-
-- [Severity] `path:line` Title
-  Why it matters:
-  Evidence:
-  Fix direction:
-  Verification:
-
-Open Questions / Assumptions
-
-Summary
-
-Verdict: PASS | PASS WITH RISKS | FAIL | BLOCKED | NO MATERIAL FINDINGS
-Suggested next step:
-Behavior preservation confidence: 0-100, with a short evidence basis
-Structural quality confidence: 0-100, with a short evidence basis
-Fallow / structural-analysis evidence: command and verdict, or skipped with reason
+```text
+[Severity] path:line — Title
+Mechanism and impact:
+Evidence:
+Fix direction:
+Preserve:
+Verification:
+Confidence: Confirmed | High | Hypothesis
 ```
 
-For any JS/TS review, the Fallow evidence line is required. Missing Fallow
-evidence means the review is not finished.
+Then report open questions, verdict, suggested next step, behavior-preservation confidence `0-100`, structural-quality confidence `0-100`, and for every JS/TS review:
 
-Severity labels:
+```text
+Fallow / structural-analysis evidence: <command> -> <pass|warn|fail|skipped>, <top signal or reason>
+```
 
-- `BLOCKER`: should not merge/launch as-is.
-- `MAJOR`: should fix before merge unless consciously accepted.
-- `MODERATE`: real issue, but can be scheduled if risk is understood.
-- `MINOR`: include only when no higher-value findings exist.
+Separate previous intended behaviors, intentional changes, possible drift, and evidence. Missing Fallow disclosure makes a JS/TS review incomplete.
 
-Classify deterministically: a confirmed Ranking-item-1 failure, or an Approval
-Bar presumptive blocker without an accepted justification, is `BLOCKER`.
+## Specialist Boundaries
 
-For review-only requests, do not edit files. For implementation requests, finish
-the review judgment first, then move into the appropriate fix workflow.
+- `launch-critical-sweep`: go-live catastrophic-risk decision.
+- `safe-feature-slice`: one accepted risky fix or behavior-preserving refactor.
+- `ripple`: one confirmed bug likely has siblings.
+- `issue-fix-strategy`: multiple findings need executive priority/routing.
+- `feature-orchestrator`: accepted multi-slice fixes need delivery.
+- `cap`: verify/commit/push only when requested.
 
-When there are actionable findings, end with a suggested next step. Recommend
-exactly one; when another route is genuinely defensible, list it as an
-alternative with a one-line tradeoff, and never list more than two alternatives:
-
-- `Use safe-feature-slice to fix [specific issue]` for one narrow fix or
-  hardening task, or for behavior-preserving refactor with characterization
-  tests.
-- `Use issue-fix-strategy to triage these findings` when there are multiple
-  findings with mixed priorities and the fix order or routing needs an
-  executive call before implementation.
-- `Use feature-orchestrator to deliver [scope]` when the required fixes are
-  already clear but span multiple slices and deserve a tracked dependency graph
-  with parallel workers.
-- `Use launch-critical-sweep` when the real decision is go-live safety.
-- `Use ripple in bug mode` when one confirmed bug implies likely sibling bugs.
-- `Use cap` when the code is reviewed and the user asks to verify, commit, push,
-  or ship.
-- `No action` when there are no material findings.
-
-## Behavior Preservation
-
-For any review of changed behavior, explicitly separate:
-
-- previous intended behaviors that should remain true
-- intentional behavior changes from the request
-- possible accidental drift
-- evidence used: tests, source, runtime/browser checks, docs, schemas, provider
-  truth, or current official documentation
-
-Do not give high confidence merely because the new path works. Confidence must
-also account for unintended regressions and avoidable complexity that makes future
-behavior harder to preserve.
-
-## Review Tone
-
-Be direct, serious, and demanding about quality. Do not be rude, but do not soften
-major maintainability issues into mild suggestions. If the code is making the
-codebase messier, say so clearly. If the implementation missed an opportunity for
-dramatic simplification, say that clearly too.
-
-Useful phrasing:
-
-- `this pushes the file past 1000 lines. can we decompose this first?`
-- `this adds another special-case branch into an already busy flow. can we move this behind its own abstraction?`
-- `this works, but it makes the surrounding code harder to reason about. keep the behavior and restructure the implementation.`
-- `there is a code-judo move here that makes this much simpler. reframe this so these branches disappear.`
-- `this refactor moves complexity around, but does not delete it. make the model itself simpler.`
+Recommend exactly one next step, plus at most one genuine alternative. A review request alone never authorizes fixes, commits, deploys, or publishing.

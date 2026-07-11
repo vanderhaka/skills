@@ -9,7 +9,7 @@ description: Independently audits, prioritizes, and repairs confirmed UI/UX defe
 
 Run a **sweep**: discover the real interface, identify confirmed friction, repair the smallest safe slices, and prove each repaired experience in the browser. The user should not need to find defects or write screenshots for the agent.
 
-`playwright-ux-review` is the evidence-first audit companion. This skill is the delivery loop that consumes that evidence and fixes accepted issues. Do not duplicate that skill's route crawler, UX lenses, or report schema.
+`ux-persona-review` is the published evidence-first audit companion. This skill is the delivery loop that consumes its route map, screenshots, normalized findings, and report, then fixes accepted issues. When no prior audit exists, apply the route/flow evidence contract below before editing.
 
 ## Safety Gate
 
@@ -30,7 +30,7 @@ Completion: the ledger names the environment and safe data boundary, or every st
 
 Build a route and flow ledger from the app's route structure, navigation, visible links, and existing audit artifacts. Cover every discovered route or explicitly list why it is blocked, skipped, or represented by a safe dynamic example.
 
-For each route family, name the actor, primary task, credible recovery state, relevant viewport, and data boundary. Use existing `playwright-ux-review` evidence when current; otherwise run it or apply its route/flow evidence contract.
+For each route family, name the actor, primary task, credible recovery state, relevant viewport, and data boundary. Use current `ux-persona-review` evidence when available; otherwise collect one read-only interaction pass and analyze the resulting evidence against the same finding fields used below.
 
 Completion: every route is `covered`, `represented`, `blocked`, or `skipped` with a concrete reason. A loading page alone is not coverage.
 

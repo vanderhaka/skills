@@ -1,4 +1,4 @@
 interface:
   display_name: "Write Goals"
   short_description: "Draft clear Codex goal objectives"
-  default_prompt: "Use $write-goals to turn this rough task into a durable Codex /goal objective with success criteria."
+  default_prompt: "Use $write-goals to draft, critique, or rewrite a durable Codex /goal objective. Activate it only when I explicitly ask to start, set, or activate the goal."

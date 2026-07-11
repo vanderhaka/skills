@@ -19,8 +19,8 @@ finish as `PASS owner-hold no-op`, report `files changed: none`, and do not comm
    verification and set it `true` with a dated evidence note in the tracker:
    - `gscVerified`: an API query for the exact property returns rows AND the property
      matches `siteUrl` (a different property on the same credentials does NOT count).
-   - `sitemapSubmitted`: the sitemap is listed in GSC's sitemaps (submit it this run if
-     access allows).
+   - `sitemapSubmitted`: the sitemap is listed in GSC's sitemaps. If it is missing, record
+     the exact owner/provider action; do not submit or mutate provider state in MEASURE.
    - `volumeProviderConfigured`: one successful volume-provider call using the market
      parameters from the automation prompt.
    - `analyticsPresent`: the analytics script is present in the live page source.

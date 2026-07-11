@@ -49,17 +49,23 @@ plans/progress-registry.md
 plans/.progress-registry.lock/
 ```
 
-Use the bundled templates in `assets/templates/`:
+Use this exact artifact-to-template map. The templates implement the artifact schemas; `feature-orchestrator/references/graph-and-progress.md` remains authoritative for graph-state semantics and allowed statuses:
 
-- `progress-registry.md`
-- `discovery-report.md`
-- `approval-proposal.md`
-- `shared-contract.md`
-- `execution-graph.md`
-- `plain-english-before.md`
-- `demo-package.md`
-- `final-delivery.md`
-- `plain-english-after.md`
+| Artifact | Template in `assets/templates/` |
+| --- | --- |
+| `plans/progress-registry.md` | `progress-registry.md` |
+| `discovery-report.md` | `discovery-report.md` |
+| `approval-proposal.md` | `approval-proposal.md` |
+| `decisions.md` | `decisions.md` |
+| `shared-contract.md` | `shared-contract.md` |
+| `plan.md` | `execution-graph.md` |
+| `progress.md` | `progress.md` |
+| `plain-english-before.md` | `plain-english-before.md` |
+| `verification.md` | `verification.md` |
+| `demo.md` | `demo-package.md` |
+| `final-delivery.md` | `final-delivery.md` |
+| `plain-english-after.md` | `plain-english-after.md` |
+| `handoff.md` | `handoff.md` |
 
 If a section cannot be completed, write `BLOCKED`, `SKIPPED`, or `NOT APPLICABLE` in the matching field with the reason. Do not remove the section.
 

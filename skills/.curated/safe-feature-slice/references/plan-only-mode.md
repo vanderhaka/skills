@@ -2,7 +2,7 @@
 
 This reference carries the planning-only discipline absorbed from the former standalone `thin-slice-plan` skill. Load it whenever the request classifies as `needs-plan` and the user wants planning output only (no implementation), or when reviewing an existing plan artifact.
 
-For the working brief format, risk tier definitions, interview gate style, subagent reasoning budget (`gpt-5.5`, medium reasoning), hard rules, and the confidence-scoring bands, use the main `SKILL.md` — they are shared and not repeated here. This file covers what is unique to producing and maintaining the plan artifact itself.
+For the working brief and universal invariants, use the main `SKILL.md`. For risk tiers, interview style, routing, and model policy, use `routing-and-orchestration.md`. For confidence evidence and reporting, use `verification-and-report.md`. This file covers only planning artifacts.
 
 ## Purpose
 
@@ -48,7 +48,7 @@ If the invariant cannot be stated, pause and ask the smallest set of questions n
 
 ## Audit-Driven Planning
 
-A common input to plan-only mode is an audit artifact — a gap report, persona review, security scan, lighthouse pass, or any document listing many findings. Audits are not plans. Treat them as input that must be triaged before slicing. This goes beyond the main skill's per-finding reproduction step (see `Audit-Driven Slice Inputs` in `SKILL.md`) by classifying and sequencing the surviving findings into slices.
+A common input to plan-only mode is an audit artifact — a gap report, persona review, security scan, lighthouse pass, or any document listing many findings. Audits are not plans. Treat them as input that must be triaged before slicing. This extends the main skill's audit-derived reproduction rule by classifying and sequencing the surviving findings into slices.
 
 For an audit-driven plan, add a triage pass before decomposition:
 
@@ -114,7 +114,7 @@ Never parallelize:
 - multiple agents writing the same files
 - broad refactors across shared contracts
 
-For every implementation slice, list the intended independent worker ownership. Default worker config is model `gpt-5.5`, medium reasoning, fastest available medium profile when the runtime exposes speed/profile controls (same default as the main skill's Subagent Orchestration Gate). For every `parallel-safe` slice, list write boundaries and evidence expected from a specialist agent.
+For every implementation slice, list the intended independent worker ownership and apply the active environment's current model-routing policy. For every `parallel-safe` slice, list write boundaries and evidence expected from a specialist agent.
 
 ## Plan File Template
 
@@ -282,7 +282,7 @@ If the implementation will benefit from agents, include a `Subagent Plan` sectio
 
 | Agent | Role | Slice(s) | Model/reasoning | Read scope | Write scope | Must not touch | Evidence required |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| A1 | Auth/RLS reviewer | S2 | gpt-5.5 / medium / fastest medium profile | schema + policies | none | app code | findings with file:line |
+| A1 | Auth/RLS reviewer | S2 | active environment policy | schema + policies | none | app code | findings with file:line |
 ```
 
 Rules:
@@ -353,7 +353,7 @@ Status:
 PASS / PASS WITH RISKS / BLOCKED / FAIL
 
 Confidence:
-[0-100]% absolute confidence in the plan's executability, with one sentence explaining the evidence and biggest remaining uncertainty. Use the confidence bands in the main SKILL.md.
+[0-100]% confidence in plan executability, with the evidence and biggest remaining uncertainty. Apply the evidence rule in `verification-and-report.md`; do not use a score as a substitute for missing proof.
 
 Commit/push recommendation:
 [COMMIT + PUSH / COMMIT ONLY / DO NOT COMMIT / DO NOT PUSH YET], with the reason. For planning-only changes, say whether the plan artifact itself is worth committing now or should wait for missing decisions/evidence.
@@ -368,4 +368,4 @@ Do not recommend `COMMIT + PUSH` for a plan when high-risk decisions remain unre
 
 ## The Hard Wall
 
-In plan-only mode this skill never implements code, never runs migrations, never deploys, and never marks a slice `done` without evidence supplied by the user or an already-completed run. It decomposes into a dependency-ordered thin-slice plan with progress tracking and stops. Handing off into execution requires an explicit user request to build, at which point control passes to the main `SKILL.md` build mode (or `feature-orchestrator` for whole-feature graph execution).
+In plan-only mode this skill never implements code, runs migrations, deploys, or marks a slice `done` without evidence from an already-completed run. It decomposes into a dependency-ordered thin-slice plan and stops. An explicit build request returns control to the main execution spine (or `feature-orchestrator` for whole-feature delivery).

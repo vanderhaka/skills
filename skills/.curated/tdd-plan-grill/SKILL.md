@@ -35,10 +35,9 @@ Accept any of these:
 
 ## References
 
-Read only when needed:
+Before analysis, read:
 
-- `references/review-dimensions.md`
-  Use for the six review dimensions and question-writing rules.
+- `references/review-dimensions.md` for the six review dimensions and question-writing rules. This is a required pre-step, not optional context.
 
 ## Workflow
 
@@ -182,7 +181,3 @@ Set `Status: COMPLETE` in `grill-review.md` and add a final section with:
 - Do not ask the user questions you can answer by reading the codebase.
 - Keep the review traceable: every material question, answer, and decision goes in `grill-review.md`.
 - If the plan is already solid, say so plainly and keep the edits minimal.
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

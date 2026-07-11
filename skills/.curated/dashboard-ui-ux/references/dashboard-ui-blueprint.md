@@ -30,6 +30,8 @@ Use this reference for tactical dashboard construction and critique. The active 
 - Dark mode: create depth through brightness differences, not shadows.
 - Dark mode chips, borders, and colored text should have lower saturation and brightness to avoid eye strain.
 - Never place text directly on raw images; use a gradient/blur treatment that creates a readable text surface.
+- Avoid page-section cards and nested cards. Use cards only for repeated records, metrics, modals, and genuinely framed tools.
+- Prefer quiet, scan-friendly density over oversized hero sections, decorative panels, or explanatory marketing copy.
 
 ## Component Anatomy
 

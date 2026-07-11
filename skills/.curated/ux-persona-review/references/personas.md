@@ -1,8 +1,9 @@
 # Persona Archetypes - Reference
 
-15 user archetypes for usability stress-testing. Each persona walks the entire app
-but evaluates through a distinct lens. The persona shapes WHAT they notice, not
-WHAT they do - every persona attempts every route, every button, every form.
+15 user archetypes for independent analysis of one shared exploration pass. The
+coordinator or browser worker captures route and interaction evidence once; each
+persona then evaluates that same evidence through a distinct lens. Personas do not
+repeat stateful interactions or invent observations that the evidence does not show.
 
 ---
 

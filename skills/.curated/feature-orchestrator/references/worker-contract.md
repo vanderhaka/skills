@@ -12,7 +12,7 @@ Launch a worker only when:
 - Shared-state risks are absent or intentionally single-threaded.
 - Product/business decisions needed for the node are resolved.
 
-Model routing: in Claude Code with Fable as the session model, launch every implementation worker on Sonnet 5 (`model: "sonnet"` on the agent call) per the mandatory `sonnet-handoff` protocol. The brief below serves as the node's Coding Contract — it already carries the anti-rogue levers (allowed write scope, must-not-touch list, self-contained context, required report, orchestrator verification). The orchestrator never implements nodes directly.
+Model routing: obey the active environment's current routing policy. When the user explicitly invokes `sonnet-handoff` in a verified Claude/Fable runtime, this brief serves as that node's Coding Contract. In every runtime it carries the same safety levers: allowed write scope, must-not-touch list, self-contained context, required report, and independent orchestrator verification.
 
 The worker prompt must be self-contained. Include only the context the worker needs, but include enough that it can succeed without relying on the main chat history.
 
@@ -148,4 +148,4 @@ The orchestrator must verify the report before accepting it:
 - Skipped gates have explicit reasons.
 - Any newly discovered required work becomes a new graph node.
 
-In Fable sessions, the `sonnet-handoff` verify discipline binds here: audit changed files against the allowed write scope, read every changed file in full, and re-run the gate commands yourself — the worker's pasted output is a claim, not evidence. The orchestrator may apply micro-fixes (≤5 lines: an import, a typo, a lint fix) directly; anything larger goes back to a Sonnet worker with the violation quoted in an amended brief (max 2 re-dispatches per node, then re-plan the node).
+Independently audit changed files against the allowed write scope, read every changed file in full, and re-run gate commands; the worker's report is a claim, not evidence. Follow the active environment's implementation/delegation policy for any correction. Do not infer authority for coordinator micro-edits or provider-specific re-dispatch from this contract.

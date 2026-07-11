@@ -13,6 +13,8 @@ const SEARCH_ENV_KEYS = [
   'GOOGLE_GSC_CLIENT_EMAIL',
   'GOOGLE_GSC_PRIVATE_KEY',
   'GOOGLE_GSC_SITE_URL',
+  'DATAFORSEO_LOGIN',
+  'DATAFORSEO_PASSWORD',
 ]
 const SHARED_SEARCH_ENV_FILE = path.join(os.homedir(), '.codex', 'secrets', 'search.env')
 const SHELL_SNIPPET = [
@@ -60,7 +62,13 @@ function normalizeSearchEnv(values) {
     }
   }
 
-  for (const key of ['GOOGLE_GSC_CLIENT_EMAIL', 'GOOGLE_GSC_PRIVATE_KEY', 'GOOGLE_GSC_SITE_URL']) {
+  for (const key of [
+    'GOOGLE_GSC_CLIENT_EMAIL',
+    'GOOGLE_GSC_PRIVATE_KEY',
+    'GOOGLE_GSC_SITE_URL',
+    'DATAFORSEO_LOGIN',
+    'DATAFORSEO_PASSWORD',
+  ]) {
     if (values[key]) env[key] = values[key]
   }
 
@@ -256,14 +264,43 @@ function shellSourceConfigured() {
 }
 
 function printableStatus(status) {
-  const { env: _env, ...safeStatus } = status
-  return safeStatus
+  const {
+    env: _env,
+    envFile: _envFile,
+    sharedEnvFile: _sharedEnvFile,
+    ...safeStatus
+  } = status
+  return {
+    ...safeStatus,
+    envSource: status.envFile
+      ? status.envFile === status.sharedEnvFile ? 'shared' : 'local-or-explicit'
+      : null,
+    capabilities: {
+      serp: Boolean(status.env.SERPAPI_KEY),
+      gsc: Boolean(
+        status.env.GOOGLE_GSC_CLIENT_EMAIL
+          && status.env.GOOGLE_GSC_PRIVATE_KEY
+          && status.env.GOOGLE_GSC_SITE_URL
+      ),
+      volume: Boolean(status.env.DATAFORSEO_LOGIN && status.env.DATAFORSEO_PASSWORD),
+    },
+  }
+}
+
+function modeRequirements(mode) {
+  const requirements = {
+    MEASURE: ['gsc', 'volume'],
+    ACT: ['gsc', 'volume', 'serp'],
+    OFFPAGE: ['serp'],
+    STRATEGY: ['gsc'],
+  }
+  return requirements[mode] || []
 }
 
 function printUsage() {
   console.error('Usage:')
   console.error('  node search-env.mjs --ensure')
-  console.error('  node search-env.mjs --check')
+  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY]')
   console.error('  node search-env.mjs -- <command> [args...]')
 }
 
@@ -271,8 +308,17 @@ const args = process.argv.slice(2)
 
 if (args.length === 0 || args[0] === '--check') {
   const status = getSearchEnvStatus()
-  console.log(JSON.stringify(printableStatus(status), null, 2))
-  process.exit(status.loaded.SERPAPI_KEY ? 0 : 2)
+  const safeStatus = printableStatus(status)
+  const modeIndex = args.indexOf('--mode')
+  const mode = modeIndex >= 0 ? String(args[modeIndex + 1] || '').toUpperCase() : null
+  if (modeIndex >= 0 && !['MEASURE', 'ACT', 'OFFPAGE', 'STRATEGY'].includes(mode)) {
+    printUsage()
+    process.exit(64)
+  }
+  const requiredForMode = mode ? modeRequirements(mode) : ['serp']
+  const missingForMode = requiredForMode.filter((name) => !safeStatus.capabilities[name])
+  console.log(JSON.stringify({ ...safeStatus, mode, requiredForMode, missingForMode }, null, 2))
+  process.exit(missingForMode.length === 0 ? 0 : 2)
 }
 
 if (args[0] === '--ensure') {

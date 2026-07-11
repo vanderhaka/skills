@@ -1,6 +1,6 @@
 ---
 name: prove-production-fix
-description: Persistent production bug-fix workflow that keeps diagnosing, patching, testing, deploying, and re-verifying until the original issue is proven fixed in production or an explicit external blocker is reached. Use when the user asks to fix a bug, regression, broken production behavior, failed live route, customer-impacting issue, post-deploy failure, or says to keep going until the fix is 100% proven live.
+description: Prove an explicitly authorized production fix through diagnosis, regression protection, deployment evidence, and live re-verification. Use when the user asks to fix and prove broken production behavior, a failed live route, a post-deploy failure, or says to keep going until a named fix is proven live. Do not trigger for an ordinary local bug fix.
 ---
 
 # Prove Production Fix
@@ -20,6 +20,7 @@ Treat "100% proven" as "the declared production proof contract is fully satisfie
 - Preserve unrelated user changes. Do not perform destructive production, database, or git actions without explicit approval.
 - For UI bugs, verify the actual rendered production page with a fresh screenshot before making layout, spacing, alignment, wrapping, or usability claims.
 - If production verification needs credentials, account access, approvals, third-party action, or a deployment controlled outside the agent, state the blocker exactly and do not claim fixed.
+- Production diagnosis does not imply deployment authority. Before shipping, verify that the user explicitly authorized deployment in the current request and that active environment policy permits it. Otherwise finish at `Deploy-ready` with local proof, the exact deployment command or owner action, and the pending production proof contract.
 
 ## Required Loop
 
@@ -49,6 +50,7 @@ Treat "100% proven" as "the declared production proof contract is fully satisfie
    - If a gate fails, fix it and rerun until it passes or the failure is unrelated and clearly documented.
 
 6. Ship the fix.
+   - Re-check deployment authority at action time. If it is absent, do not deploy; report `Deploy-ready` and the pending owner action.
    - Use the established deployment path for the repo or hosting provider.
    - Confirm the production environment is serving the intended commit, build, release, or artifact. A successful deployment alone is not proof.
 
@@ -119,5 +121,6 @@ Lead with the actual status:
 - `Fixed in production`: include production URL/environment, deploy or commit identifier, timestamped production evidence, tests run, and any residual risk.
 - `Not fixed yet`: include the failed production evidence and the next loop action already taken or queued.
 - `Blocked`: include the exact blocker, who or what must change it, and the strongest verified state so far.
+- `Deploy-ready`: include the tested commit/artifact, local and staging evidence, the exact authorized deployment action still required, and the production checks that remain pending.
 
 Never say "done", "fixed", "resolved", or "100% proven" unless the production proof contract passed.

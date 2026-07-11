@@ -33,7 +33,7 @@ Use `.curated` for skills that are ready for other agents. Use `.experimental` f
 
 1. Read the target `SKILL.md` plus any directly linked resource files.
 2. Confirm the skill folder name, frontmatter `name`, and install path match.
-3. Keep frontmatter to `name` and `description`. The description must include the capability and the concrete triggers, because Codex sees it before loading the body.
+3. Classify invocation before writing metadata. Model-invoked Codex skills use `name` and a trigger-rich `description`. Explicit-only skills use a concise human-facing description plus `policy.allow_implicit_invocation: false` in `agents/openai.yaml`. Codex does not support `disable-model-invocation`; reject that frontmatter field rather than treating it as a guard.
 4. Keep `SKILL.md` under 500 lines when practical. Move long docs into one-level `references/` files and link them from `SKILL.md`.
 5. Give each curated skill a plain-English `README.md` with what it does, when to use it, and install instructions.
 6. Add scripts only for deterministic, repeatable operations. Test each script or a representative sample.

@@ -163,12 +163,3 @@ Best next investigative target:
 Confidence:
 [short reason]
 ```
-
-## Lessons And Memory Routing
-
-Do not create or append `LESSONS.md` beside this skill. Use the active
-environment's global lessons and memory system instead. Lessons are for
-mistakes, corrections, and reusable failure-prevention rules; memories are for
-durable user, project, or workflow context when the active instructions allow
-memory updates. Keep entries concise and redact secrets, tokens, customer
-data, and private details.
