@@ -1,0 +1,4 @@
+interface:
+  display_name: "UI/UX Fix Sweep"
+  short_description: "Find and repair confirmed web UX defects safely"
+  default_prompt: "Use $ui-ux-fix-sweep to independently inventory this web app, find confirmed UI/UX defects, repair safe slices with browser proof, and report all blocked coverage."
