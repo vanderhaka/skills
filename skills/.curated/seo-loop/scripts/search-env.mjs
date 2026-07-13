@@ -333,7 +333,7 @@ function gscProofForCheck(cwd, args, tracker) {
   return tracker?.providerEvidence?.gsc || null
 }
 
-function verifyGscProperty({ expectedProperty, configuredProperty, proof }) {
+function verifyGscProperty({ expectedProperty, proof }) {
   const safe = {
     expectedProperty,
     verifiedProperty: typeof proof?.verifiedProperty === 'string' ? proof.verifiedProperty : null,
@@ -347,11 +347,9 @@ function verifyGscProperty({ expectedProperty, configuredProperty, proof }) {
   if (!expectedProperty) return { ...safe, status: 'expected-property-missing' }
   if (!proof || typeof proof !== 'object') return safe
 
-  const normalizedConfiguredProperty = expectedSearchConsoleProperty(configuredProperty)
   const propertyMismatch =
     proof.expectedProperty !== expectedProperty
     || proof.verifiedProperty !== expectedProperty
-    || (configuredProperty && normalizedConfiguredProperty !== expectedProperty)
   if (propertyMismatch) return { ...safe, status: 'property-mismatch' }
   if (proof.result !== 'success') return { ...safe, status: 'query-failed' }
   if (!proof.verifiedAt || Number.isNaN(Date.parse(proof.verifiedAt))) {
@@ -436,7 +434,6 @@ if (args.length === 0 || args[0] === '--check') {
   const proof = gscProofForCheck(process.cwd(), args, tracker)
   const gscPropertyVerification = verifyGscProperty({
     expectedProperty,
-    configuredProperty: status.env.GOOGLE_GSC_SITE_URL,
     proof,
   })
   const modeGate = evaluateMode(mode, safeStatus, gscPropertyVerification)

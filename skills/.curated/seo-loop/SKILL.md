@@ -93,8 +93,10 @@ mode you are running, and `references/gates.md` before any ACT run.
    automation prompt → SerpAPI for SERP shape ONLY (result counts are never volume) →
    source/live-route proof. Before using GSC, derive the expected property from `siteUrl`, store
    it in `tracker.searchConsoleProperty`, and confirm the API property matches it exactly. A
-   credential-presence check is not property proof. If credentials resolve to a different
-   property, say so and treat GSC as unavailable.
+   credential-presence check is not property proof. `GOOGLE_GSC_SITE_URL` is a shared query
+   default, not evidence that credentials are limited to that property. A successful current
+   proof whose expected and verified properties both match the tracker property takes precedence
+   over a different shared default; missing, failed, or mismatched proof keeps GSC unavailable.
    An alternate volume provider requires an explicit equivalent adapter and capability check;
    its credentials alone do not satisfy the built-in `volume` gate.
 7. If the run inspects URL index coverage, backlink/referring-domain evidence, or authority

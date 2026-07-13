@@ -78,6 +78,26 @@ test('an exact-property GSC success with zero rows is usable evidence', () => {
   assert.equal(output.modeReady, true)
 })
 
+test('exact tracker proof overrides a shared default for another client', () => {
+  const { status, output } = runCheck({
+    envText: [
+      'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
+      "GOOGLE_GSC_PRIVATE_KEY='fake-key'",
+      'GOOGLE_GSC_SITE_URL=sc-domain:shared-default.example',
+    ].join('\n'),
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: { gsc: proof({ rowCount: 72 }) },
+    },
+  })
+
+  assert.equal(status, 0)
+  assert.equal(output.gscPropertyVerification.status, 'verified')
+  assert.equal(output.gscPropertyVerification.valid, true)
+  assert.equal(output.demandCapabilities.gscExactProperty, true)
+  assert.equal(output.laneHolds.gscMeasurement, null)
+})
+
 test('failed queries and missing verification timestamps never become GSC evidence', () => {
   const envText = [
     'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
@@ -128,6 +148,26 @@ test('a successful query against the wrong GSC property is rejected', () => {
   assert.equal(output.gscPropertyVerification.status, 'property-mismatch')
   assert.equal(output.gscPropertyVerification.valid, false)
   assert.deepEqual(output.missingForMode, ['gscExactProperty|volume'])
+})
+
+test('stale proof for a previous tracker property remains rejected', () => {
+  const { status, output } = runCheck({
+    envText: [
+      'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
+      "GOOGLE_GSC_PRIVATE_KEY='fake-key'",
+      'GOOGLE_GSC_SITE_URL=sc-domain:client.example',
+    ].join('\n'),
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: {
+        gsc: proof({ expectedProperty: 'sc-domain:previous-client.example' }),
+      },
+    },
+  })
+
+  assert.equal(status, 2)
+  assert.equal(output.gscPropertyVerification.status, 'property-mismatch')
+  assert.equal(output.gscPropertyVerification.valid, false)
 })
 
 test('volume capability keeps ACT ready while GSC remains a lane-local hold', () => {
