@@ -191,11 +191,15 @@ class SeoProviderTests(unittest.TestCase):
             self.assertNotIn(temp, result.stdout)
             return result, json.loads(result.stdout)
 
-    def test_serp_only_does_not_satisfy_measure(self):
+    def test_measure_remains_runnable_with_provider_specific_holds(self):
         result, status = self.run_check("MEASURE", {"SERPAPI_KEY": "test-only-value"})
-        self.assertEqual(2, result.returncode)
-        self.assertEqual(["gsc", "volume"], status["missingForMode"])
+        self.assertEqual(0, result.returncode)
+        self.assertTrue(status["modeReady"])
+        self.assertEqual([], status["missingForMode"])
         self.assertTrue(status["capabilities"]["serp"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["gscMeasurement"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["volumeDemand"])
+        self.assertIsNone(status["laneHolds"]["serpShape"])
 
     def test_bare_check_preserves_legacy_serp_requirement(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -216,7 +220,7 @@ class SeoProviderTests(unittest.TestCase):
             self.assertEqual(2, result.returncode)
             self.assertEqual(["serp"], status["missingForMode"])
 
-    def test_complete_gsc_satisfies_strategy(self):
+    def test_strategy_remains_runnable_with_configured_but_unverified_gsc(self):
         result, status = self.run_check(
             "STRATEGY",
             {
@@ -227,20 +231,28 @@ class SeoProviderTests(unittest.TestCase):
         )
         self.assertEqual(0, result.returncode)
         self.assertEqual([], status["missingForMode"])
+        self.assertEqual("configured-unverified", status["providerStates"]["gsc"]["status"])
+        self.assertEqual("expected-property-missing", status["laneHolds"]["gscMeasurement"])
 
-    def test_partial_gsc_does_not_satisfy_strategy(self):
+    def test_partial_gsc_is_a_strategy_lane_hold_not_a_global_blocker(self):
         result, status = self.run_check(
             "STRATEGY", {"GOOGLE_GSC_CLIENT_EMAIL": "test@example.invalid"}
         )
-        self.assertEqual(2, result.returncode)
-        self.assertEqual(["gsc"], status["missingForMode"])
+        self.assertEqual(0, result.returncode)
+        self.assertTrue(status["modeReady"])
+        self.assertEqual([], status["missingForMode"])
+        self.assertEqual("unknown", status["providerStates"]["gsc"]["status"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["gscMeasurement"])
 
-    def test_partial_volume_does_not_satisfy_measure(self):
+    def test_partial_volume_is_a_measure_lane_hold_not_a_global_blocker(self):
         result, status = self.run_check(
             "MEASURE", {"DATAFORSEO_LOGIN": "test-only-login"}
         )
-        self.assertEqual(2, result.returncode)
-        self.assertIn("volume", status["missingForMode"])
+        self.assertEqual(0, result.returncode)
+        self.assertTrue(status["modeReady"])
+        self.assertEqual([], status["missingForMode"])
+        self.assertEqual("unknown", status["providerStates"]["volume"]["status"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["volumeDemand"])
 
     def test_complete_measure_capabilities_pass_without_secret_or_home_path(self):
         secrets = {
@@ -256,25 +268,36 @@ class SeoProviderTests(unittest.TestCase):
         for value in secrets.values():
             self.assertNotIn(value, result.stdout)
 
-    def test_act_requires_all_three_capabilities(self):
+    def test_act_accepts_complete_volume_without_exact_gsc_or_serp(self):
         result, status = self.run_check(
             "ACT",
             {
-                "GOOGLE_GSC_CLIENT_EMAIL": "test@example.invalid",
-                "GOOGLE_GSC_PRIVATE_KEY": "test-key",
-                "GOOGLE_GSC_SITE_URL": "sc-domain:example.invalid",
                 "DATAFORSEO_LOGIN": "test-login",
                 "DATAFORSEO_PASSWORD": "test-password",
-                "SERPAPI_KEY": "test-serp",
             },
         )
         self.assertEqual(0, result.returncode)
+        self.assertTrue(status["demandCapabilities"]["volume"])
+        self.assertFalse(status["demandCapabilities"]["gscExactProperty"])
         self.assertEqual([], status["missingForMode"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["gscMeasurement"])
+        self.assertIsNone(status["laneHolds"]["volumeDemand"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["serpShape"])
 
-    def test_offpage_only_requires_serp(self):
-        result, status = self.run_check("OFFPAGE", {"SERPAPI_KEY": "test-serp"})
+    def test_act_still_blocks_without_exact_gsc_or_complete_volume(self):
+        result, status = self.run_check("ACT", {"SERPAPI_KEY": "test-serp"})
+        self.assertEqual(2, result.returncode)
+        self.assertFalse(status["modeReady"])
+        self.assertEqual(["gscExactProperty|volume"], status["missingForMode"])
+
+    def test_offpage_remains_runnable_with_all_provider_lanes_on_hold(self):
+        result, status = self.run_check("OFFPAGE")
         self.assertEqual(0, result.returncode)
+        self.assertTrue(status["modeReady"])
         self.assertEqual([], status["missingForMode"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["gscMeasurement"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["volumeDemand"])
+        self.assertEqual("provider-unavailable", status["laneHolds"]["serpShape"])
 
     def test_invalid_mode_is_usage_error(self):
         with tempfile.TemporaryDirectory() as temp:
