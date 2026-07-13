@@ -27,7 +27,23 @@ against it) and it is left in place untouched.
 
   "trajectory": [
     { "date": "", "gscDataDate": "", "clicks28d": 0, "impressions28d": 0, "ctr": 0,
-      "avgPosition": 0, "clicks7d": 0, "paceToGoal": "" }
+      "avgPosition": 0, "cohortVersion": 1,
+      "measurementSource": {
+        "version": 1, "provider": "gsc", "property": "sc-domain:example.com",
+        "measuredAt": "",
+        "proof": { "verifiedProperty": "sc-domain:example.com", "verifiedAt": "",
+                   "result": "success", "rowCount": 0 }
+      },
+      "cohorts": {
+        "recent14":  { "startDate": "", "endDate": "", "clicks": 0, "impressions": 0,
+                       "ctr": 0, "avgPosition": 0 },
+        "previous14": { "startDate": "", "endDate": "", "clicks": 0, "impressions": 0,
+                        "ctr": 0, "avgPosition": 0 },
+        "recent28":  { "startDate": "", "endDate": "", "clicks": 0, "impressions": 0,
+                       "ctr": 0, "avgPosition": 0 },
+        "previous28": { "startDate": "", "endDate": "", "clicks": 0, "impressions": 0,
+                        "ctr": 0, "avgPosition": 0 }
+      }, "paceToGoal": "" }
   ],
 
   "opportunityBoard": [
@@ -41,7 +57,10 @@ against it) and it is left in place untouched.
     { "runId": "", "url": "", "query": "", "changeType": "title-meta",
       "changeDate": "", "before": { "pos": 0, "ctr": 0, "clicks": 0, "impressions": 0 },
       "after":  { "pos": 0, "ctr": 0, "clicks": 0, "impressions": 0 },
-      "window": "14d/14d", "verdict": "improved|flat|declined" }
+      "windowVersion": 1, "window": {
+        "dataDate": "", "before14": { "startDate": "", "endDate": "" },
+        "after14": { "startDate": "", "endDate": "" }
+      }, "verdict": "improved|flat|declined" }
   ],
 
   "tacticStats": {
@@ -105,7 +124,11 @@ Rules:
 - `searchConsoleProperty` is the expected property derived from `siteUrl`. It does not prove API
   access. `gscVerified` becomes usable only when `providerEvidence.gsc` records the same expected
   and verified property, a valid timestamp, `result: "success"`, and a non-negative row count.
-  Zero rows is valid property proof. Waivers never count as GSC or volume demand evidence.
+  Zero rows is valid property proof. Proof freshness and fixed cohort boundaries follow
+  `references/measurement-evidence.md`; waivers never count as GSC or volume demand evidence.
+- Every new MEASURE trajectory entry must carry the versioned measurement source from
+  `references/measurement-evidence.md` and pass `scripts/validate-measure-contract.mjs`.
+  Legacy entries remain readable; do not retrofit invented cohort or source values into them.
 - `completedRuns` entries must include `changeType` (a `tacticStats` key), `gscDataDate`,
   `url`, `query`, and deployment/live-proof fields. During an ACT implementation commit,
   values that cannot be known until after push (commit SHA, deployment id, live-proof

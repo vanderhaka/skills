@@ -3,6 +3,11 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {
+  expectedSearchConsoleProperty,
+  parseInstant,
+  verifyGscProperty,
+} from './gsc-evidence.mjs'
 
 const CANONICAL_SERPAPI_KEY = 'SERPAPI_KEY'
 const SERPAPI_ALIASES = ['SERPAPI_API_KEY', 'SERP_API_KEY']
@@ -292,23 +297,6 @@ function argValue(args, flag) {
   return index >= 0 && args[index + 1] ? args[index + 1] : null
 }
 
-function expectedSearchConsoleProperty(siteUrl) {
-  if (typeof siteUrl !== 'string' || !siteUrl.trim()) return null
-  const value = siteUrl.trim()
-
-  if (value.startsWith('sc-domain:')) {
-    const domain = value.slice('sc-domain:'.length).trim().toLowerCase().replace(/^www\./, '')
-    return domain ? `sc-domain:${domain}` : null
-  }
-
-  try {
-    const domain = new URL(value).hostname.toLowerCase().replace(/^www\./, '')
-    return domain ? `sc-domain:${domain}` : null
-  } catch {
-    return null
-  }
-}
-
 function readJson(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return null
 
@@ -331,35 +319,6 @@ function gscProofForCheck(cwd, args, tracker) {
   const proofPath = argValue(args, '--gsc-proof')
   if (proofPath) return readJson(path.resolve(cwd, proofPath))
   return tracker?.providerEvidence?.gsc || null
-}
-
-function verifyGscProperty({ expectedProperty, proof }) {
-  const safe = {
-    expectedProperty,
-    verifiedProperty: typeof proof?.verifiedProperty === 'string' ? proof.verifiedProperty : null,
-    verifiedAt: typeof proof?.verifiedAt === 'string' ? proof.verifiedAt : null,
-    result: typeof proof?.result === 'string' ? proof.result : 'unknown',
-    rowCount: Number.isInteger(proof?.rowCount) ? proof.rowCount : null,
-    status: 'proof-missing',
-    valid: false,
-  }
-
-  if (!expectedProperty) return { ...safe, status: 'expected-property-missing' }
-  if (!proof || typeof proof !== 'object') return safe
-
-  const propertyMismatch =
-    proof.expectedProperty !== expectedProperty
-    || proof.verifiedProperty !== expectedProperty
-  if (propertyMismatch) return { ...safe, status: 'property-mismatch' }
-  if (proof.result !== 'success') return { ...safe, status: 'query-failed' }
-  if (!proof.verifiedAt || Number.isNaN(Date.parse(proof.verifiedAt))) {
-    return { ...safe, status: 'timestamp-invalid' }
-  }
-  if (!Number.isInteger(proof.rowCount) || proof.rowCount < 0) {
-    return { ...safe, status: 'result-invalid' }
-  }
-
-  return { ...safe, status: 'verified', valid: true }
 }
 
 function evaluateMode(mode, safeStatus, gscPropertyVerification) {
@@ -412,7 +371,7 @@ function evaluateMode(mode, safeStatus, gscPropertyVerification) {
 function printUsage() {
   console.error('Usage:')
   console.error('  node search-env.mjs --ensure')
-  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY] [--site-url URL] [--tracker PATH] [--gsc-proof PATH]')
+  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY] [--site-url URL] [--tracker PATH] [--gsc-proof PATH] [--as-of ISO_TIMESTAMP]')
   console.error('  node search-env.mjs -- <command> [args...]')
 }
 
@@ -432,9 +391,15 @@ if (args.length === 0 || args[0] === '--check') {
     argValue(args, '--site-url') || tracker?.siteUrl,
   )
   const proof = gscProofForCheck(process.cwd(), args, tracker)
+  const asOfValue = argValue(args, '--as-of')
+  if (asOfValue && !parseInstant(asOfValue)) {
+    printUsage()
+    process.exit(64)
+  }
   const gscPropertyVerification = verifyGscProperty({
     expectedProperty,
     proof,
+    asOf: asOfValue || new Date(),
   })
   const modeGate = evaluateMode(mode, safeStatus, gscPropertyVerification)
   console.log(

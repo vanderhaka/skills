@@ -19,7 +19,12 @@ function proof(overrides = {}) {
   }
 }
 
-function runCheck({ envText = '', tracker = null, mode = 'ACT' } = {}) {
+function runCheck({
+  envText = '',
+  tracker = null,
+  mode = 'ACT',
+  asOf = '2026-07-20T00:00:00.000Z',
+} = {}) {
   const root = mkdtempSync(join(tmpdir(), 'seo-search-env-test-'))
   const envFile = join(root, 'search.env')
   writeFileSync(envFile, envText)
@@ -30,7 +35,10 @@ function runCheck({ envText = '', tracker = null, mode = 'ACT' } = {}) {
     writeFileSync(join(trackerDir, 'tracker.json'), JSON.stringify(tracker))
   }
 
-  const result = spawnSync(process.execPath, [script, '--check', '--mode', mode], {
+  const result = spawnSync(
+    process.execPath,
+    [script, '--check', '--mode', mode, '--as-of', asOf],
+    {
     cwd: root,
     encoding: 'utf8',
     env: {
@@ -38,7 +46,8 @@ function runCheck({ envText = '', tracker = null, mode = 'ACT' } = {}) {
       PATH: process.env.PATH,
       CODEX_SEARCH_ENV_FILE: envFile,
     },
-  })
+    },
+  )
 
   return {
     ...result,
@@ -76,6 +85,66 @@ test('an exact-property GSC success with zero rows is usable evidence', () => {
   assert.equal(output.gscPropertyVerification.rowCount, 0)
   assert.equal(output.gscPropertyVerification.valid, true)
   assert.equal(output.modeReady, true)
+})
+
+test('exact-property proof remains valid through the eight-day weekly freshness boundary', () => {
+  const { status, output } = runCheck({
+    envText: [
+      'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
+      "GOOGLE_GSC_PRIVATE_KEY='fake-key'",
+      'GOOGLE_GSC_SITE_URL=sc-domain:client.example',
+    ].join('\n'),
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: { gsc: proof({ verifiedAt: '2026-07-12T00:00:00.000Z' }) },
+    },
+  })
+
+  assert.equal(status, 0)
+  assert.equal(output.gscPropertyVerification.status, 'verified')
+  assert.equal(output.gscPropertyVerification.valid, true)
+  assert.equal(output.gscPropertyVerification.freshness.maxAgeDays, 8)
+  assert.equal(output.gscPropertyVerification.freshness.expiresAt, '2026-07-20T00:00:00.000Z')
+  assert.equal(output.gscPropertyVerification.freshness.reason, 'within-freshness-window')
+})
+
+test('expired exact-property proof becomes a GSC lane hold with a safe explicit reason', () => {
+  const { status, output, stdout } = runCheck({
+    envText: [
+      'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
+      "GOOGLE_GSC_PRIVATE_KEY='fake-key'",
+      'GOOGLE_GSC_SITE_URL=sc-domain:client.example',
+    ].join('\n'),
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: { gsc: proof({ verifiedAt: '2026-07-11T23:59:59.999Z' }) },
+    },
+  })
+
+  assert.equal(status, 2)
+  assert.equal(output.gscPropertyVerification.status, 'proof-expired')
+  assert.equal(output.gscPropertyVerification.valid, false)
+  assert.equal(output.gscPropertyVerification.freshness.reason, 'freshness-window-exceeded')
+  assert.equal(output.laneHolds.gscMeasurement, 'proof-expired')
+  assert.equal(stdout.includes('fake-key'), false)
+})
+
+test('future-dated exact-property proof is rejected rather than treated as fresh', () => {
+  const { status, output } = runCheck({
+    envText: [
+      'GOOGLE_GSC_CLIENT_EMAIL=test@example.invalid',
+      "GOOGLE_GSC_PRIVATE_KEY='fake-key'",
+      'GOOGLE_GSC_SITE_URL=sc-domain:client.example',
+    ].join('\n'),
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: { gsc: proof({ verifiedAt: '2026-07-20T00:00:00.001Z' }) },
+    },
+  })
+
+  assert.equal(status, 2)
+  assert.equal(output.gscPropertyVerification.status, 'timestamp-in-future')
+  assert.equal(output.gscPropertyVerification.valid, false)
 })
 
 test('exact tracker proof overrides a shared default for another client', () => {
@@ -118,11 +187,20 @@ test('failed queries and missing verification timestamps never become GSC eviden
       providerEvidence: { gsc: proof({ verifiedAt: null }) },
     },
   })
+  const ambiguousTimestamp = runCheck({
+    envText,
+    tracker: {
+      siteUrl: 'https://www.client.example',
+      providerEvidence: { gsc: proof({ verifiedAt: '2026-07-13' }) },
+    },
+  })
 
   assert.equal(failed.status, 2)
   assert.equal(failed.output.gscPropertyVerification.status, 'query-failed')
   assert.equal(missingTimestamp.status, 2)
   assert.equal(missingTimestamp.output.gscPropertyVerification.status, 'timestamp-invalid')
+  assert.equal(ambiguousTimestamp.status, 2)
+  assert.equal(ambiguousTimestamp.output.gscPropertyVerification.status, 'timestamp-invalid')
 })
 
 test('a successful query against the wrong GSC property is rejected', () => {

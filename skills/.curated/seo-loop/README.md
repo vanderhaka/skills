@@ -15,7 +15,7 @@
 
 The skill reads project parameters from the invoking prompt, boots the repo and tracker, checks provider/search environment health without printing secrets, applies mandatory gates, and writes/pushes only the mode-appropriate SEO tracker, ledger, draft, or single ACT implementation change.
 
-Normal runs use `search-env.mjs --check --mode <MODE>` so GSC, volume, and SERP capabilities are gated independently. Bare `--check` retains the legacy SerpAPI presence check. The helper recognizes `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` for volume capability. Its `--ensure` mode is setup-only and may create local private search config plus a shell-source snippet.
+Normal runs use `search-env.mjs --check --mode <MODE>` so GSC, volume, and SERP capabilities are gated independently. Stored exact-property GSC proof expires after the skill's eight-day weekly window; expiration parks only that evidence lane. MEASURE uses adjacent, GSC-data-date-anchored 14-day and 28-day cohorts generated and validated by the bundled scripts. Bare `--check` retains the legacy SerpAPI presence check. The helper recognizes `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` for volume capability. Its `--ensure` mode is setup-only and may create local private search config plus a shell-source snippet.
 
 ## What You Get
 

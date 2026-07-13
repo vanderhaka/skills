@@ -7,11 +7,23 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  expectedSearchConsoleProperty,
+  parseInstant,
+  verifyGscProperty,
+} from './gsc-evidence.mjs';
 
 const args = process.argv.slice(2);
 function argVal(flag) {
   const i = args.indexOf(flag);
   return i >= 0 && args[i + 1] ? args[i + 1] : null;
+}
+
+const asOfValue = argVal('--as-of');
+const verificationAsOf = asOfValue ? parseInstant(asOfValue) : new Date();
+if (!verificationAsOf) {
+  console.error('--as-of must be a valid ISO timestamp.');
+  process.exit(64);
 }
 
 const repoRoot = process.cwd();
@@ -24,14 +36,6 @@ const v1Path = join(repoRoot, 'docs', 'seo-growth-loop-tracker.json');
 const TACTICS = ['title-meta', 'content-depth', 'internal-links', 'indexability', 'new-page', 'schema'];
 const PROVIDERS = ['gsc', 'dataforseo', 'serpapi', 'pagespeed', 'analytics', 'indexnow'];
 
-function expectedSearchConsoleProperty(siteUrl) {
-  try {
-    return `sc-domain:${new URL(siteUrl).hostname.replace(/^www\./, '')}`;
-  } catch {
-    return '';
-  }
-}
-
 function defaultGscEvidence(expectedProperty = '') {
   return {
     expectedProperty,
@@ -42,44 +46,13 @@ function defaultGscEvidence(expectedProperty = '') {
   };
 }
 
-function verifyGscPropertyEvidence(tracker) {
-  const expectedProperty = tracker.searchConsoleProperty || null;
-  const proof = tracker.providerEvidence?.gsc;
-  const safe = {
-    expectedProperty,
-    verifiedProperty: typeof proof?.verifiedProperty === 'string' ? proof.verifiedProperty : null,
-    verifiedAt: typeof proof?.verifiedAt === 'string' ? proof.verifiedAt : null,
-    result: typeof proof?.result === 'string' ? proof.result : 'unknown',
-    rowCount: Number.isInteger(proof?.rowCount) ? proof.rowCount : null,
-    status: 'proof-missing',
-    valid: false,
-  };
-
-  if (!expectedProperty) return { ...safe, status: 'expected-property-missing' };
-  if (!proof || typeof proof !== 'object') return safe;
-  if (
-    proof.expectedProperty !== expectedProperty
-    || proof.verifiedProperty !== expectedProperty
-  ) {
-    return { ...safe, status: 'property-mismatch' };
-  }
-  if (proof.result !== 'success') return { ...safe, status: 'query-failed' };
-  if (!proof.verifiedAt || Number.isNaN(Date.parse(proof.verifiedAt))) {
-    return { ...safe, status: 'timestamp-invalid' };
-  }
-  if (!Number.isInteger(proof.rowCount) || proof.rowCount < 0) {
-    return { ...safe, status: 'result-invalid' };
-  }
-
-  return { ...safe, status: 'verified', valid: true };
-}
-
 function freshTracker() {
   const siteUrl = argVal('--site-url') || '';
+  const searchConsoleProperty = expectedSearchConsoleProperty(siteUrl) || '';
   return {
     version: 2,
     siteUrl,
-    searchConsoleProperty: expectedSearchConsoleProperty(siteUrl),
+    searchConsoleProperty,
     goal: argVal('--goal') || '',
     isLocalBusiness: args.includes('--local-business'),
     pauseActEdits: false,
@@ -103,7 +76,7 @@ function freshTracker() {
       PROVIDERS.map((p) => [p, { consecutiveFailures: 0, status: 'unknown' }])
     ),
     providerEvidence: {
-      gsc: defaultGscEvidence(expectedSearchConsoleProperty(siteUrl)),
+      gsc: defaultGscEvidence(searchConsoleProperty),
     },
     localPack: [],
     offpageQueue: [],
@@ -205,7 +178,11 @@ article{border-bottom:1px solid #ddd;padding:1rem 0}h2{font-size:1rem;margin:0 0
 const contract = tracker.bootstrapContract;
 const failing = Object.entries(contract).filter(([, v]) => v === false).map(([k]) => k);
 const globalActBlockers = ['sitemapSubmitted', 'baselineRecorded'].filter((key) => contract[key] === false);
-const gscPropertyVerification = verifyGscPropertyEvidence(tracker);
+const gscPropertyVerification = verifyGscProperty({
+  expectedProperty: tracker.searchConsoleProperty || null,
+  proof: tracker.providerEvidence?.gsc,
+  asOf: verificationAsOf,
+});
 const exactGscEvidence = contract.gscVerified === true && gscPropertyVerification.valid;
 const volumeEvidence = contract.volumeProviderConfigured === true;
 const usableDemandSource = exactGscEvidence || volumeEvidence;

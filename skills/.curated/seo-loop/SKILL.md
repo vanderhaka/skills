@@ -96,7 +96,10 @@ mode you are running, and `references/gates.md` before any ACT run.
    credential-presence check is not property proof. `GOOGLE_GSC_SITE_URL` is a shared query
    default, not evidence that credentials are limited to that property. A successful current
    proof whose expected and verified properties both match the tracker property takes precedence
-   over a different shared default; missing, failed, or mismatched proof keeps GSC unavailable.
+   over a different shared default; missing, failed, mismatched, future-dated, or expired proof
+   keeps GSC unavailable. Before accepting stored GSC proof or running MEASURE, read
+   `references/measurement-evidence.md`; it is the single source of truth for the eight-day
+   freshness rule and fixed 14/28-day cohorts.
    An alternate volume provider requires an explicit equivalent adapter and capability check;
    its credentials alone do not satisfy the built-in `volume` gate.
 7. If the run inspects URL index coverage, backlink/referring-domain evidence, or authority
@@ -117,7 +120,8 @@ GBP/Bing Places provider access—not local SEO performed on the website.
 and a recorded baseline.** Prefer exact GSC. If GSC is temporarily unavailable, ACT may
 still ship one conservative change only when volume evidence passes Gate 7(b), the live URL
 and indexability baseline are recorded, and the expected metric is explicit. Analytics
-absence never blocks SEO changes. Report degraded measurement plainly. Contract items are verified and flipped by
+absence never blocks SEO changes. Stored GSC property proof must also be unexpired under
+`references/measurement-evidence.md`. Report degraded measurement plainly. Contract items are verified and flipped by
 MEASURE step 0 (see run-modes.md), and an ACT measurement-repair run may flip an item it has
 just repaired, using the same per-item evidence definitions. `gbpResolved` may only be
 flipped by owner action or an owner waiver — the owner records a waiver by setting the item

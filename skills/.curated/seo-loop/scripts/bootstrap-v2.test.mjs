@@ -8,7 +8,14 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('./bootstrap-v2.mjs', import.meta.url));
 
-function runBootstrap(contract, { local = false, trackerOverrides = {} } = {}) {
+function runBootstrap(
+  contract,
+  {
+    local = false,
+    trackerOverrides = {},
+    asOf = '2026-07-20T00:00:00.000Z',
+  } = {},
+) {
   const root = mkdtempSync(join(tmpdir(), 'seo-bootstrap-test-'));
   const trackerDir = join(root, 'docs', 'seo-loop');
   mkdirSync(trackerDir, { recursive: true });
@@ -21,7 +28,10 @@ function runBootstrap(contract, { local = false, trackerOverrides = {} } = {}) {
     bootstrapContract: contract,
     ...trackerOverrides,
   }));
-  const result = spawnSync(process.execPath, [script], { cwd: root, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [script, '--as-of', asOf], {
+    cwd: root,
+    encoding: 'utf8',
+  });
   assert.equal(result.status, 0, result.stderr);
   return {
     output: JSON.parse(result.stdout),
@@ -80,6 +90,25 @@ test('valid exact-property GSC evidence accepts a successful zero-row result', (
   assert.equal(output.gscPropertyVerification.rowCount, 0);
   assert.equal(output.gscPropertyVerification.valid, true);
   assert.equal(output.actContentEditsAllowed, true);
+});
+
+test('expired GSC proof blocks only its lane and preserves the volume fallback', () => {
+  const trackerOverrides = {
+    providerEvidence: {
+      gsc: gscProof({ verifiedAt: '2026-07-11T23:59:59.999Z' }),
+    },
+  };
+  const withoutVolume = runBootstrap(
+    { ...ready, volumeProviderConfigured: false },
+    { trackerOverrides },
+  );
+  const withVolume = runBootstrap(ready, { trackerOverrides });
+
+  assert.equal(withoutVolume.output.gscPropertyVerification.status, 'proof-expired');
+  assert.equal(withoutVolume.output.actContentEditsAllowed, false);
+  assert.deepEqual(withoutVolume.output.globalActBlockers, ['usableDemandSource']);
+  assert.equal(withVolume.output.actContentEditsAllowed, true);
+  assert.equal(withVolume.output.laneHolds.gscMeasurement, 'proof-expired');
 });
 
 test('a mismatched GSC property is unusable while volume remains an alternative', () => {

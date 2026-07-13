@@ -10,7 +10,8 @@ A usable demand source, submitted/discoverable sitemap, and recorded baseline ar
 `analyticsPresent` is diagnostic only. `gbpResolved` gates only actions requiring GBP/Bing
 Places provider access. Local pages, content, keywords, schema, internal links, and citations
 that do not require verified provider access remain eligible.
-Prefer exact-property GSC; when it is temporarily unavailable, a conservative ACT change
+Prefer current, unexpired exact-property GSC under `measurement-evidence.md`; when it is
+temporarily unavailable, a conservative ACT change
 may proceed only with Gate 7(b) volume evidence plus a recorded live/indexability baseline
 and explicit expected outcome. Mark attribution pending until GSC returns.
 
