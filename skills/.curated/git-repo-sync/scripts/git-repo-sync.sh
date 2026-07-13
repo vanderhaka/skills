@@ -252,7 +252,7 @@ while IFS= read -r -d '' git_path; do
   sync_repo "$repo_path"
 done < <(
   find "$repos_root" \
-    \( -type d \( -name node_modules -o -name .next -o -name .cache -o -name dist -o -name build -o -name .agents -o -name .agent -o -name .claude -o -name .codex -o -name .continue -o -name .cursor -o -name .factory -o -name .windsurf \) -prune \) -o \
+    \( -type d \( -name node_modules -o -name .build -o -name .next -o -name .cache -o -name .tmp-template -o -name dist -o -name build -o -name .agents -o -name .agent -o -name .claude -o -name .codex -o -name .continue -o -name .cursor -o -name .factory -o -name .windsurf \) -prune \) -o \
     \( -type d -name .git -print0 -prune \) -o \
     \( -type f -name .git -print0 \)
 )

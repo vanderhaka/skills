@@ -26,6 +26,10 @@ branch="$(git -C "$repo" branch --show-current)"
 printf 'unfinished\n' > "$repo/IN_PROGRESS.txt"
 mkdir -p "$repo/.claude/worktrees/stale"
 printf 'gitdir: /missing/worktree\n' > "$repo/.claude/worktrees/stale/.git"
+mkdir -p "$repo/.build/checkouts/stale"
+printf 'gitdir: /missing/build-worktree\n' > "$repo/.build/checkouts/stale/.git"
+mkdir -p "$repo/.tmp-template/stale"
+printf 'gitdir: /missing/test-worktree\n' > "$repo/.tmp-template/stale/.git"
 mkdir -p "$test_home/.config/codex"
 mkdir -p "$test_home/.cache/git-repo-sync/test.lock"
 cat > "$test_home/.config/codex/git-repo-sync.conf" <<EOF
@@ -35,8 +39,8 @@ EOF
 
 first_sync_output="$(HOME="$test_home" bash "$sync_script")"
 printf '%s\n' "$first_sync_output" | grep -F 'PUSHED_NEW_BRANCH' >/dev/null
-if printf '%s\n' "$first_sync_output" | grep -F '.claude/worktrees' >/dev/null; then
-  echo "git-repo-sync tests: FAIL generated tool worktree metadata was scanned" >&2
+if printf '%s\n' "$first_sync_output" | grep -E '\.(build|claude|tmp-template)/' >/dev/null; then
+  echo "git-repo-sync tests: FAIL generated repository metadata was scanned" >&2
   exit 1
 fi
 git --git-dir="$remote" show-ref --verify --quiet "refs/heads/$branch"
