@@ -287,20 +287,134 @@ function printableStatus(status) {
   }
 }
 
-function modeRequirements(mode) {
-  const requirements = {
-    MEASURE: ['gsc', 'volume'],
-    ACT: ['gsc', 'volume', 'serp'],
-    OFFPAGE: ['serp'],
-    STRATEGY: ['gsc'],
+function argValue(args, flag) {
+  const index = args.indexOf(flag)
+  return index >= 0 && args[index + 1] ? args[index + 1] : null
+}
+
+function expectedSearchConsoleProperty(siteUrl) {
+  if (typeof siteUrl !== 'string' || !siteUrl.trim()) return null
+  const value = siteUrl.trim()
+
+  if (value.startsWith('sc-domain:')) {
+    const domain = value.slice('sc-domain:'.length).trim().toLowerCase().replace(/^www\./, '')
+    return domain ? `sc-domain:${domain}` : null
   }
-  return requirements[mode] || []
+
+  try {
+    const domain = new URL(value).hostname.toLowerCase().replace(/^www\./, '')
+    return domain ? `sc-domain:${domain}` : null
+  } catch {
+    return null
+  }
+}
+
+function readJson(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null
+
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function trackerForCheck(cwd, args) {
+  const explicitPath = argValue(args, '--tracker')
+  const trackerPath = explicitPath
+    ? path.resolve(cwd, explicitPath)
+    : path.join(cwd, 'docs', 'seo-loop', 'tracker.json')
+  return readJson(trackerPath)
+}
+
+function gscProofForCheck(cwd, args, tracker) {
+  const proofPath = argValue(args, '--gsc-proof')
+  if (proofPath) return readJson(path.resolve(cwd, proofPath))
+  return tracker?.providerEvidence?.gsc || null
+}
+
+function verifyGscProperty({ expectedProperty, configuredProperty, proof }) {
+  const safe = {
+    expectedProperty,
+    verifiedProperty: typeof proof?.verifiedProperty === 'string' ? proof.verifiedProperty : null,
+    verifiedAt: typeof proof?.verifiedAt === 'string' ? proof.verifiedAt : null,
+    result: typeof proof?.result === 'string' ? proof.result : 'unknown',
+    rowCount: Number.isInteger(proof?.rowCount) ? proof.rowCount : null,
+    status: 'proof-missing',
+    valid: false,
+  }
+
+  if (!expectedProperty) return { ...safe, status: 'expected-property-missing' }
+  if (!proof || typeof proof !== 'object') return safe
+
+  const normalizedConfiguredProperty = expectedSearchConsoleProperty(configuredProperty)
+  const propertyMismatch =
+    proof.expectedProperty !== expectedProperty
+    || proof.verifiedProperty !== expectedProperty
+    || (configuredProperty && normalizedConfiguredProperty !== expectedProperty)
+  if (propertyMismatch) return { ...safe, status: 'property-mismatch' }
+  if (proof.result !== 'success') return { ...safe, status: 'query-failed' }
+  if (!proof.verifiedAt || Number.isNaN(Date.parse(proof.verifiedAt))) {
+    return { ...safe, status: 'timestamp-invalid' }
+  }
+  if (!Number.isInteger(proof.rowCount) || proof.rowCount < 0) {
+    return { ...safe, status: 'result-invalid' }
+  }
+
+  return { ...safe, status: 'verified', valid: true }
+}
+
+function evaluateMode(mode, safeStatus, gscPropertyVerification) {
+  const exactGscAvailable = safeStatus.capabilities.gsc && gscPropertyVerification.valid
+  const volumeAvailable = safeStatus.capabilities.volume
+  const serpAvailable = safeStatus.capabilities.serp
+  const gscHoldReason = !safeStatus.capabilities.gsc
+    ? 'provider-unavailable'
+    : gscPropertyVerification.valid
+      ? null
+      : gscPropertyVerification.status
+  const requiredForMode = mode === 'ACT'
+    ? ['gscExactProperty|volume']
+    : mode === null
+      ? ['serp']
+      : []
+  const modeReady = mode === 'ACT'
+    ? exactGscAvailable || volumeAvailable
+    : mode === null
+      ? serpAvailable
+      : true
+
+  return {
+    requiredForMode,
+    missingForMode: modeReady ? [] : requiredForMode,
+    modeReady,
+    demandCapabilities: {
+      gscExactProperty: exactGscAvailable,
+      volume: volumeAvailable,
+    },
+    laneHolds: {
+      gscMeasurement: gscHoldReason,
+      volumeDemand: volumeAvailable ? null : 'provider-unavailable',
+      serpShape: serpAvailable ? null : 'provider-unavailable',
+    },
+    providerStates: {
+      gsc: {
+        status: exactGscAvailable
+          ? 'verified'
+          : safeStatus.capabilities.gsc
+            ? 'configured-unverified'
+            : 'unknown',
+      },
+      volume: { status: volumeAvailable ? 'configured' : 'unknown' },
+      serp: { status: serpAvailable ? 'configured' : 'unknown' },
+    },
+  }
 }
 
 function printUsage() {
   console.error('Usage:')
   console.error('  node search-env.mjs --ensure')
-  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY]')
+  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY] [--site-url URL] [--tracker PATH] [--gsc-proof PATH]')
   console.error('  node search-env.mjs -- <command> [args...]')
 }
 
@@ -315,10 +429,25 @@ if (args.length === 0 || args[0] === '--check') {
     printUsage()
     process.exit(64)
   }
-  const requiredForMode = mode ? modeRequirements(mode) : ['serp']
-  const missingForMode = requiredForMode.filter((name) => !safeStatus.capabilities[name])
-  console.log(JSON.stringify({ ...safeStatus, mode, requiredForMode, missingForMode }, null, 2))
-  process.exit(missingForMode.length === 0 ? 0 : 2)
+  const tracker = trackerForCheck(process.cwd(), args)
+  const expectedProperty = expectedSearchConsoleProperty(
+    argValue(args, '--site-url') || tracker?.siteUrl,
+  )
+  const proof = gscProofForCheck(process.cwd(), args, tracker)
+  const gscPropertyVerification = verifyGscProperty({
+    expectedProperty,
+    configuredProperty: status.env.GOOGLE_GSC_SITE_URL,
+    proof,
+  })
+  const modeGate = evaluateMode(mode, safeStatus, gscPropertyVerification)
+  console.log(
+    JSON.stringify(
+      { ...safeStatus, mode, gscPropertyVerification, ...modeGate },
+      null,
+      2,
+    ),
+  )
+  process.exit(modeGate.modeReady ? 0 : 2)
 }
 
 if (args[0] === '--ensure') {

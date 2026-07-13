@@ -6,10 +6,8 @@ Commit tracker/ledger updates with `docs(seo): …` and **push them to the targe
 before finishing** — the run environment is ephemeral and unpushed work is lost. These
 commits must not trigger re-verification cycles or extra bookkeeping commits.
 
-Exception: an unchanged owner-action hold, such as local-business `gbpResolved: false` while
-the owner is actively fixing GBP, does not need another tracker/ledger entry. If the run
-confirms that the same blocker is already recorded and there is no measurement repair,
-finish as `PASS owner-hold no-op`, report `files changed: none`, and do not commit.
+Exception: an unchanged owner-action hold does not need another tracker/ledger entry. The
+hold applies only to its lane; continue work from unaffected lanes.
 
 ---
 
@@ -17,8 +15,11 @@ finish as `PASS owner-hold no-op`, report `files changed: none`, and do not comm
 
 0. **Contract verification.** For each `bootstrapContract` item that is `false`, attempt
    verification and set it `true` with a dated evidence note in the tracker:
-   - `gscVerified`: an API query for the exact property returns rows AND the property
-     matches `siteUrl` (a different property on the same credentials does NOT count).
+   - `gscVerified`: an API query for the exact property succeeds AND the verified property
+     matches `tracker.searchConsoleProperty`, derived from `siteUrl` (a valid zero-row response
+     still proves access; a different property on the same credentials does NOT count;
+     credential presence alone is not verification). Record expected property, verified
+     property, verification time, and provider result.
    - `sitemapSubmitted`: the sitemap is listed in GSC's sitemaps. If it is missing, record
      the exact owner/provider action; do not submit or mutate provider state in MEASURE.
    - `volumeProviderConfigured`: one successful volume-provider call using the market
@@ -55,7 +56,9 @@ finish as `PASS owner-hold no-op`, report `files changed: none`, and do not comm
      pos 3 ≈ 10%, pos 4 ≈ 7%, pos 5 ≈ 5%, pos 6–10 ≈ 2–4%. Flag as a `ctr` opportunity
      when observed CTR < 50% of expected with ≥ 50 impressions/28d.
    - Movers: pages/queries at position 11–30 with impressions.
-   - Index coverage: GSC-excluded URLs worth ranking; sitemap-vs-index gaps
+   - Index coverage: GSC-excluded URLs worth ranking; sitemap-vs-index gaps. Keep Google's
+     indexed-version state separate from live indexability. A provider error is missing
+     evidence and never a page diagnosis.
      (`site:` estimate only as a rough cross-check, labeled approximate).
    - Cannibalization: two URLs alternating on one query.
    - Decay: pages whose clicks/position dropped vs the prior period.
@@ -73,7 +76,9 @@ finish as `PASS owner-hold no-op`, report `files changed: none`, and do not comm
 
 ## ACT (daily) — the loop's hands. At most one change.
 
-1. Apply gates 1–5 (gates.md). Select the highest-scoring board item that passes 6–10.
+1. Apply gates 1–5 (gates.md). Select the highest-scoring board item that passes 6–10. If
+   the top route is cooling or locally blocked, continue down the board. If the board is
+   empty or entirely stale/cooling, refresh MEASURE steps 1 and 3 once before no-ship.
 2. Record before-evidence in a new active claim: exact URL, query, diagnosis, GSC numbers,
    volume evidence, chosen change type, expected metric to move, claimed files.
 3. Implement the smallest fix matching `allowedFixTypes`. Focused tests (RED/GREEN where a
@@ -81,36 +86,38 @@ finish as `PASS owner-hold no-op`, report `files changed: none`, and do not comm
 4. Before committing, set `routeCooldowns[route] = today + 21d`, increment
    `tacticStats[changeType].shipped`, and move the claim to `completedRuns` with
    `changeType`, `gscDataDate`, URL/query, and explicit `pending-final-response`
-   placeholders for commit SHA, deployment, live proof, and IndexNow result.
+   placeholders for commit SHA, deployment, live proof, and any owner-approved submission result.
+   Append and validate the run's `forwardMotionContracts` entry using
+   `references/forward-motion-contract.md`. Contract validation is a commit gate.
 5. One implementation commit → push → production Ready → live custom-domain proof (title/
-   meta/H1/canonical/robots/schema as relevant) → IndexNow for changed public URLs. Report
-   the final commit/deployment/live-proof/IndexNow values in the final response and next
-   MEASURE/outcome ledger. Do not create a post-deploy closeout commit.
-6. If no item passes all gates: choose ONE of (i) no-ship PASS naming the blocking gate per
-   top candidate; (ii) a maintenance action (provider repair, broken internal link, sitemap
-   hygiene) if one is on the board; (iii) one OFFPAGE-style draft. Never invent a candidate
-   to avoid a no-ship. **First cycle only:** if `opportunityBoard` has never been populated
-   (no MEASURE run recorded in the tracker), the ACT run may execute MEASURE steps 0, 1 and
-   3 first, then proceed with selection.
-   If Gate 1 fails only because `gbpResolved` is false, all other contract items are healthy,
-   and a prior same-state blocked run/owner note already records that GBP is in progress,
-   use the owner-hold exception instead of writing another daily no-ship entry.
-7. Report: PASS/FAIL, trajectory line, chosen item + diagnosis + fix type (or blocking
-   gates), evidence used (GSC numbers, volume rows, serpApiSearches count), changed files,
-   commits, deploy/live proof, IndexNow result, cooldown set, skipped checks, residual risk,
-   behavior-preservation confidence 0–100. For owner-hold no-ops, explicitly say the SEO
-   loop is standing down from ACT until the owner records GBP verification/waiver, and that
-   non-conflicting work should happen outside this skill.
+   meta/H1/canonical/robots/schema as relevant). IndexNow, Search Console request indexing,
+   directory/profile submissions, outreach sends, and disavow remain `awaiting-owner` unless
+   the owner gives explicit action-time approval. Report final commit/deployment/live-proof and
+   any approved-submission result in the final response and next MEASURE/outcome ledger. Do not
+   create a post-deploy closeout commit.
+6. If no current board item passes, use the forward-motion ladder from SKILL.md. Refresh
+   MEASURE steps 1 and 3, evaluate other routes and tactics, then attempt one evidenced
+   technical/indexing/internal-link maintenance action, one non-GBP OFFPAGE-style draft, or
+   measurement repair. Never invent a candidate or make cosmetic churn. A no-op is valid
+   only after recording why every ladder lane lacked a safe meaningful action.
+   `gbpResolved: false` never causes a global no-ship. Skip only actions requiring GBP/Bing
+   Places provider access. Local website SEO remains fully eligible when evidenced.
+   Missing analytics also never causes a no-ship. Temporary GSC failure uses the degraded
+   evidence path in Gate 1 rather than automatically freezing the site.
+7. Report: PASS/FAIL, trajectory line, chosen item + diagnosis + fix type (or, for a rare
+   no-op, every forward-motion lane checked), evidence used (GSC numbers, volume rows, serpApiSearches count), changed files,
+   commits, deploy/live proof, external-action approval/result, cooldown set, skipped checks, residual risk,
+   behavior-preservation confidence 0–100. Report owner holds as lane-specific and name the
+   unaffected SEO work that continued.
 
 ## OFFPAGE (2–3×/week) — authority and presence. Drafts only. No app-source edits, no deploys.
 
-For local businesses, first check `tracker.bootstrapContract.gbpResolved`. If it is `false`,
-do not create citation, directory, listing, link, or outreach drafts. Report the owner action:
-create/verify GBP and Bing Places, then rerun OFFPAGE after the tracker records GBP as
-resolved or owner-waived. You may record the local-pack gap and queue future off-page items,
-but every item must stay blocked by `gbpResolved`.
-If that same owner action is already recorded and GBP is simply in progress, use the
-owner-hold exception instead of creating another duplicate no-draft entry.
+For local businesses, check `tracker.bootstrapContract.gbpResolved`. If it is `false`, block
+only GBP/Bing Places provider actions and directories that explicitly require verified GBP.
+Continue local website content, local schema and internal-link opportunities through ACT,
+plus local citations not requiring profile verification, national/industry directories,
+linkable assets, unlinked mentions, and outreach. If the same GBP owner action is already
+recorded, do not create another duplicate hold entry.
 
 Work the `tracker.offpageQueue` (seeded by MEASURE/STRATEGY; add items as discovered).
 Allowed actions, one or two per run, each producing an artifact under `docs/seo-loop/offpage/`:

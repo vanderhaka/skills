@@ -1,13 +1,18 @@
 # ACT gates — applied in order, all mandatory
 
-A candidate must pass every gate. If none passes all gates, the run is a **no-ship PASS**
-(report the furthest gate each top candidate reached). Do not weaken, reinterpret, or
-"balance" a gate against a high score. Scores rank candidates that already passed; they
-never rescue one that failed.
+A candidate must pass every gate. A failed candidate is parked and the next candidate or
+forward-motion lane is evaluated. Do not weaken, reinterpret, or "balance" a gate against a
+high score. Scores rank candidates that already passed; they never rescue one that failed.
+A no-op is valid only after the full forward-motion ladder in SKILL.md is exhausted.
 
-## Gate 1 — Boot
-`bootstrapContract` required items all true (or dated waiver). Otherwise: measurement-repair
-work only.
+## Gate 1 — Evidence readiness
+A usable demand source, submitted/discoverable sitemap, and recorded baseline are required.
+`analyticsPresent` is diagnostic only. `gbpResolved` gates only actions requiring GBP/Bing
+Places provider access. Local pages, content, keywords, schema, internal links, and citations
+that do not require verified provider access remain eligible.
+Prefer exact-property GSC; when it is temporarily unavailable, a conservative ACT change
+may proceed only with Gate 7(b) volume evidence plus a recorded live/indexability baseline
+and explicit expected outcome. Mark attribution pending until GSC returns.
 
 ## Gate 2 — Pause
 `tracker.pauseActEdits` is false. If true, only the owner or a STRATEGY run may clear it.
@@ -23,14 +28,15 @@ No overlap with a non-stale `activeClaims` entry, unless it sets `handoffNextRun
 is documented stale/blocked with reasoning.
 
 ## Gate 5 — Board
-ACT selects ONLY from `tracker.opportunityBoard` (written by MEASURE). No fresh discovery
-during ACT. Empty board or all items cooling down → no-ship PASS or an OFFPAGE-style draft/
-maintenance action.
+ACT normally selects from `tracker.opportunityBoard` (written by MEASURE). If it is empty,
+stale, or fully blocked/cooling, ACT must refresh MEASURE steps 1 and 3 in-run, then continue
+through technical maintenance and non-GBP authority lanes before considering a no-op.
 
 ## Gate 6 — Cooldown
 Target route absent from `tracker.routeCooldowns` or its date has passed. Shipping sets a
-21-day cooldown on the route. No exceptions for score, "tiny change", or "different element
-on the same page".
+21-day cooldown on the route. No exceptions for that route. A cooling route is a routing
+instruction, not a site-wide no-ship reason: evaluate the next eligible route. If every
+route is cooling, refresh the opportunity board before concluding no-ship.
 
 ## Gate 7 — Demand (pass/fail)
 At least one of:
@@ -52,7 +58,7 @@ diagnosis:
 |---|---|---|
 | `ctr` (pos ≤ 10, CTR below expected) | title, meta description, rich-result eligibility | H1-only, body-only |
 | `position` (pos 11–30) | content depth, intent restructuring, internal links w/ descriptive anchors | metadata rephrasing if a prior title-meta change on this page scored flat/declined |
-| `index` (not indexed / excluded) | canonical, robots, sitemap, redirects, thin-render fixes | new content |
+| `index` (not indexed / excluded) | Only the mechanism proved by separate live indexability and Google-state evidence: canonical, robots, sitemap, redirects, or thin-render fixes | new content; any page edit justified only by a provider error |
 | `intent` (ranking for the wrong thing) | page copy rework to match SERP intent | metadata-only |
 | `authority` (pos 31+ everywhere, healthy on-page) | none on-page — route to OFFPAGE | any on-page edit "just in case" |
 
@@ -68,11 +74,11 @@ require Gate 7(b) explicitly for the exact query.
 
 ## Gate 10 — Tactic history
 If `tacticStats[changeType]` shows ≥ 5 shipped with 0 improved, that change type is frozen
-until a STRATEGY run reviews it. Use a different mechanism or no-ship.
+until a STRATEGY run reviews it. Use a different mechanism, route, or forward-motion lane.
 
 ## Gate 11 — Ceremony budget
 One implementation commit + one deploy, exactly. The implementation commit must include the
 claim closeout, route cooldown, and tracker/ledger entry, using explicit
 `pending-final-response` placeholders for commit/deployment/live-proof/IndexNow values that
 cannot be known until after push. If the plan needs another commit or deploy, the change is
-too big for one ACT run — ship the smallest gated slice or no-ship.
+too big for one ACT run — ship the smallest gated slice or use another forward-motion lane.

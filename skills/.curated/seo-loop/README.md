@@ -24,6 +24,8 @@ Normal runs use `search-env.mjs --check --mode <MODE>` so GSC, volume, and SERP 
 - Draft-only off-page artifacts for owner approval.
 - Monthly strategy verdicts and escalation rules.
 - Idempotent v2 tracker bootstrap and safe search-env helpers.
+- Validated read-only evidence contracts for index coverage and backlink authority work.
+- Reusable strict DataForSEO envelope and explicit-zero fixtures for authority adapters.
 
 ## Not For
 

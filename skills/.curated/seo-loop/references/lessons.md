@@ -7,7 +7,8 @@ never in this skill; the failure patterns below are universal.
 1. **One loop ran 116 times with Search Console never connected** (credentials resolved to a
    different property; honestly reported every run, never treated as a blocker). Result:
    ~110 templated pages, ~73% of the site unindexed, zero measured clicks. → Boot contract:
-   no GSC for the exact property, no content changes.
+   a credential check never proves the exact property; without exact-property GSC or independent
+   demand plus a live/indexability baseline, content changes remain blocked.
 2. **The other loop ran ~130 times with GSC connected and clicks stayed flat** because no
    run ever measured the effect of a previous run. Ship-proof (deploy Ready, HTTP 200) was
    mistaken for outcome-proof. → Attribution is a first-class weekly step; tacticStats

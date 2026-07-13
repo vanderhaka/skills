@@ -9,6 +9,7 @@ against it) and it is left in place untouched.
 {
   "version": 2,
   "siteUrl": "https://www.example.com",
+  "searchConsoleProperty": "sc-domain:example.com",
   "goal": "100 organic Google clicks per 28 days",
   "isLocalBusiness": false,
   "pauseActEdits": false,
@@ -55,12 +56,22 @@ against it) and it is left in place untouched.
   "routeCooldowns": { "/example-route": "2026-07-23" },
 
   "providerHealth": {
-    "gsc":        { "consecutiveFailures": 0, "status": "ok" },
-    "dataforseo": { "consecutiveFailures": 0, "status": "ok" },
-    "serpapi":    { "consecutiveFailures": 0, "status": "ok" },
-    "pagespeed":  { "consecutiveFailures": 0, "status": "ok" },
-    "analytics":  { "consecutiveFailures": 0, "status": "ok" },
-    "indexnow":   { "consecutiveFailures": 0, "status": "ok" }
+    "gsc":        { "consecutiveFailures": 0, "status": "unknown" },
+    "dataforseo": { "consecutiveFailures": 0, "status": "unknown" },
+    "serpapi":    { "consecutiveFailures": 0, "status": "unknown" },
+    "pagespeed":  { "consecutiveFailures": 0, "status": "unknown" },
+    "analytics":  { "consecutiveFailures": 0, "status": "unknown" },
+    "indexnow":   { "consecutiveFailures": 0, "status": "unknown" }
+  },
+
+  "providerEvidence": {
+    "gsc": {
+      "expectedProperty": "sc-domain:example.com",
+      "verifiedProperty": null,
+      "verifiedAt": null,
+      "result": "unknown|success|failure",
+      "rowCount": null
+    }
   },
 
   "localPack": [ { "query": "", "date": "", "packPresent": false, "weIn": false } ],
@@ -76,6 +87,8 @@ against it) and it is left in place untouched.
   "blockedRuns": [],
   "abandonedRuns": [],
   "cleanupRequired": [],
+  "forwardMotionContracts": [], // one validated contract per ACT run
+  "evidenceContracts": [],      // validated indexing/authority snapshots when those branches run
 
   "legacy": { "migratedFrom": "docs/seo-growth-loop-tracker.json", "migratedAt": "",
               "completedRuns": [] }
@@ -83,6 +96,16 @@ against it) and it is left in place untouched.
 ```
 
 Rules:
+- `forwardMotionContracts` follows `references/forward-motion-contract.md`; validate it before
+  every ACT closeout with `scripts/validate-forward-motion.mjs`.
+- `evidenceContracts` follows `references/indexing-authority-evidence.md`. When a run records
+  URL Inspection or backlink/referring-domain evidence, validate it with
+  `scripts/validate-evidence-contract.mjs` before closeout. An empty array is valid when neither
+  branch ran.
+- `searchConsoleProperty` is the expected property derived from `siteUrl`. It does not prove API
+  access. `gscVerified` becomes usable only when `providerEvidence.gsc` records the same expected
+  and verified property, a valid timestamp, `result: "success"`, and a non-negative row count.
+  Zero rows is valid property proof. Waivers never count as GSC or volume demand evidence.
 - `completedRuns` entries must include `changeType` (a `tacticStats` key), `gscDataDate`,
   `url`, `query`, and deployment/live-proof fields. During an ACT implementation commit,
   values that cannot be known until after push (commit SHA, deployment id, live-proof
@@ -93,5 +116,6 @@ Rules:
   `providerHealth`, `localPack`. Only ACT writes claims/runs/cooldowns. Only STRATEGY (or
   the owner) writes `pauseActEdits` and prune proposals. OFFPAGE writes `offpageQueue`.
 - Keep the ledger (`docs/seo-loop/ledger.html`) newest-first, one entry per recorded run,
-  linking the tracker runId. A `PASS owner-hold no-op` with no tracker change does not need
-  a ledger entry.
+  linking the tracker runId. Do not add duplicate entries for an unchanged lane-specific
+  owner hold; record the meaningful action completed in an unaffected lane instead. A rare
+  full no-op records the forward-motion lanes checked and why each was exhausted.
