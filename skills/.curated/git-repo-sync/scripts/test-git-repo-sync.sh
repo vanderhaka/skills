@@ -27,6 +27,7 @@ printf 'unfinished\n' > "$repo/IN_PROGRESS.txt"
 mkdir -p "$repo/.claude/worktrees/stale"
 printf 'gitdir: /missing/worktree\n' > "$repo/.claude/worktrees/stale/.git"
 mkdir -p "$test_home/.config/codex"
+mkdir -p "$test_home/.cache/git-repo-sync/test.lock"
 cat > "$test_home/.config/codex/git-repo-sync.conf" <<EOF
 machine_id=test
 repos_root=$repos_root

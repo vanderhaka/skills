@@ -79,11 +79,24 @@ mkdir -p "$cache_root"
 lock_dir="$cache_root/${machine_id}.lock"
 
 if ! mkdir "$lock_dir" 2>/dev/null; then
-  echo "Git repo sync [$machine_id]: BLOCKED stale or active local lock: $lock_dir" >&2
-  exit 3
+  lock_pid=""
+  if [[ -f "$lock_dir/pid" ]]; then
+    lock_pid="$(<"$lock_dir/pid")"
+  fi
+  if [[ "$lock_pid" =~ ^[0-9]+$ ]] && kill -0 "$lock_pid" 2>/dev/null; then
+    echo "Git repo sync [$machine_id]: BLOCKED active local lock: $lock_dir" >&2
+    exit 3
+  fi
+  rm -f "$lock_dir/pid"
+  if ! rmdir "$lock_dir" 2>/dev/null || ! mkdir "$lock_dir" 2>/dev/null; then
+    echo "Git repo sync [$machine_id]: BLOCKED unusable local lock: $lock_dir" >&2
+    exit 3
+  fi
 fi
+printf '%s\n' "$$" > "$lock_dir/pid"
 
 cleanup() {
+  rm -f "$lock_dir/pid"
   rmdir "$lock_dir" 2>/dev/null || true
 }
 trap cleanup EXIT HUP INT TERM
