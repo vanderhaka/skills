@@ -24,13 +24,20 @@ git -C "$repo" add README.md
 git -C "$repo" commit -m "Initial commit" >/dev/null
 branch="$(git -C "$repo" branch --show-current)"
 printf 'unfinished\n' > "$repo/IN_PROGRESS.txt"
+mkdir -p "$repo/.claude/worktrees/stale"
+printf 'gitdir: /missing/worktree\n' > "$repo/.claude/worktrees/stale/.git"
 mkdir -p "$test_home/.config/codex"
 cat > "$test_home/.config/codex/git-repo-sync.conf" <<EOF
 machine_id=test
 repos_root=$repos_root
 EOF
 
-HOME="$test_home" bash "$sync_script" | grep -F 'PUSHED_NEW_BRANCH' >/dev/null
+first_sync_output="$(HOME="$test_home" bash "$sync_script")"
+printf '%s\n' "$first_sync_output" | grep -F 'PUSHED_NEW_BRANCH' >/dev/null
+if printf '%s\n' "$first_sync_output" | grep -F '.claude/worktrees' >/dev/null; then
+  echo "git-repo-sync tests: FAIL generated tool worktree metadata was scanned" >&2
+  exit 1
+fi
 git --git-dir="$remote" show-ref --verify --quiet "refs/heads/$branch"
 test -f "$repo/IN_PROGRESS.txt"
 

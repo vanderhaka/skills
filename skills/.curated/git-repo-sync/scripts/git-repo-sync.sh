@@ -190,6 +190,12 @@ sync_repo() {
   local repo_path="$1"
   local current_branch worktree_dirty branches branch
 
+  if ! git -C "$repo_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    report "$repo_path" "UNKNOWN" "SKIPPED_INVALID_GITDIR" "generated or stale Git metadata was ignored"
+    warnings=$((warnings + 1))
+    return
+  fi
+
   if ! current_branch="$(git -C "$repo_path" symbolic-ref --quiet --short HEAD)"; then
     report "$repo_path" "DETACHED" "SKIPPED_DETACHED" "attach committed work to a branch before syncing"
     warnings=$((warnings + 1))
@@ -233,7 +239,7 @@ while IFS= read -r -d '' git_path; do
   sync_repo "$repo_path"
 done < <(
   find "$repos_root" \
-    \( -type d \( -name node_modules -o -name .next -o -name .cache -o -name dist -o -name build \) -prune \) -o \
+    \( -type d \( -name node_modules -o -name .next -o -name .cache -o -name dist -o -name build -o -name .agents -o -name .agent -o -name .claude -o -name .codex -o -name .continue -o -name .cursor -o -name .factory -o -name .windsurf \) -prune \) -o \
     \( -type d -name .git -print0 -prune \) -o \
     \( -type f -name .git -print0 \)
 )
