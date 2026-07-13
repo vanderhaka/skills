@@ -1,0 +1,6 @@
+interface:
+  display_name: "Git Repo Sync"
+  short_description: "Safely sync committed work between two computers"
+  default_prompt: "Run the git-repo-sync skill manually for this machine. Read its local config, synchronize only committed work below the configured development root, and report every repository needing attention without modifying uncommitted work."
+policy:
+  allow_implicit_invocation: false

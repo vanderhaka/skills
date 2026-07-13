@@ -31,6 +31,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `fallow` — run read-only JS/TS structural analysis with Fallow.
 - `feature-orchestrator` — coordinate whole-feature delivery through a canonical dependency graph, worker waves, integration, and final proof (packages the intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages as references).
 - `grill-me` — interview a plan or design until material decisions are clear, including docs mode to keep `CONTEXT.md`/ADRs current as decisions resolve.
+- `git-repo-sync` — safely synchronize committed Git work between two computers.
 - `handoff` — write or resume concise next-session project handoffs.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
@@ -108,6 +109,8 @@ Use `write-goals` when the user wants a durable Codex `/goal` objective or needs
 Use `skill-repo-maintainer` when creating, editing, publishing, or public-safety-checking skills.
 
 Use `skill-rev` when reviewing skill repo changes before push, pulling skill updates onto a device, or syncing installed skills with the repo.
+
+Use `git-repo-sync` when manually or on a schedule synchronizing committed Git work between two computers while preserving uncommitted work.
 
 ## Output Shape
 

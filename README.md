@@ -70,6 +70,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `fallow` — run read-only Fallow structural analysis for JS/TS reviews and report required evidence.
 - `feature-orchestrator` — end-to-end feature delivery orchestration through one canonical dependency graph and progress file, with intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages packaged as references.
 - `grill-me` — interview the user about a plan or design until reaching shared understanding, with a docs mode that keeps `CONTEXT.md`, ADRs, and feature decision docs current as decisions resolve.
+- `git-repo-sync` — safely synchronize committed Git work between two computers through shared remotes.
 - `handoff` — write or resume concise project handoffs without overwriting repo conventions.
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.

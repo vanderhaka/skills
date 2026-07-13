@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+skill_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+sync_script="$skill_root/scripts/git-repo-sync.sh"
+test_root="$(mktemp -d)"
+trap 'rm -rf "$test_root"' EXIT
+
+remote="$test_root/remote.git"
+repos_root="$test_root/Development"
+repo="$repos_root/example"
+peer="$test_root/peer"
+test_home="$test_root/home"
+
+mkdir -p "$repos_root"
+git init --bare "$remote" >/dev/null
+git clone "$remote" "$repo" >/dev/null
+git -C "$repo" config user.name "Git Repo Sync Test"
+git -C "$repo" config user.email "git-repo-sync@example.invalid"
+
+printf 'initial\n' > "$repo/README.md"
+git -C "$repo" add README.md
+git -C "$repo" commit -m "Initial commit" >/dev/null
+branch="$(git -C "$repo" branch --show-current)"
+printf 'unfinished\n' > "$repo/IN_PROGRESS.txt"
+mkdir -p "$test_home/.config/codex"
+cat > "$test_home/.config/codex/git-repo-sync.conf" <<EOF
+machine_id=test
+repos_root=$repos_root
+EOF
+
+HOME="$test_home" bash "$sync_script" | grep -F 'PUSHED_NEW_BRANCH' >/dev/null
+git --git-dir="$remote" show-ref --verify --quiet "refs/heads/$branch"
+test -f "$repo/IN_PROGRESS.txt"
+
+git clone "$remote" "$peer" >/dev/null
+git -C "$peer" config user.name "Git Repo Sync Test"
+git -C "$peer" config user.email "git-repo-sync@example.invalid"
+rm "$repo/IN_PROGRESS.txt"
+printf 'from peer\n' >> "$peer/README.md"
+git -C "$peer" add README.md
+git -C "$peer" commit -m "Peer commit" >/dev/null
+git -C "$peer" push origin "$branch" >/dev/null
+
+bash "$sync_script" --machine test --root "$repos_root" | grep -F 'FAST_FORWARDED' >/dev/null
+git -C "$repo" log -1 --format=%s | grep -Fx 'Peer commit' >/dev/null
+
+printf 'local divergence\n' >> "$repo/README.md"
+git -C "$repo" add README.md
+git -C "$repo" commit -m "Local divergence" >/dev/null
+printf 'remote divergence\n' >> "$peer/README.md"
+git -C "$peer" add README.md
+git -C "$peer" commit -m "Remote divergence" >/dev/null
+git -C "$peer" push origin "$branch" >/dev/null
+before_head="$(git -C "$repo" rev-parse HEAD)"
+
+bash "$sync_script" --machine test --root "$repos_root" | grep -F 'DIVERGED' >/dev/null
+after_head="$(git -C "$repo" rev-parse HEAD)"
+test "$before_head" = "$after_head"
+
+printf 'git-repo-sync tests: PASS\n'
