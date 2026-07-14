@@ -15,6 +15,7 @@ EOF
 machine_id="${GIT_REPO_SYNC_MACHINE_ID:-}"
 repos_root="${GIT_REPO_SYNC_ROOT:-}"
 config_path="${GIT_REPO_SYNC_CONFIG:-$HOME/.config/codex/git-repo-sync.conf}"
+fetch_timeout_seconds="${GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS:-45}"
 
 config_value() {
   local key="$1"
@@ -73,6 +74,14 @@ fi
 
 [[ -n "$machine_id" ]] || { echo "git-repo-sync: --machine is required" >&2; exit 2; }
 [[ -d "$repos_root" ]] || { echo "git-repo-sync: root does not exist: $repos_root" >&2; exit 2; }
+[[ "$fetch_timeout_seconds" =~ ^[1-9][0-9]*$ ]] || {
+  echo "git-repo-sync: GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS must be a positive integer" >&2
+  exit 2
+}
+command -v perl >/dev/null 2>&1 || {
+  echo "git-repo-sync: perl is required to bound remote fetches" >&2
+  exit 2
+}
 
 cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/git-repo-sync"
 mkdir -p "$cache_root"
@@ -96,6 +105,7 @@ fi
 printf '%s\n' "$$" > "$lock_dir/pid"
 
 cleanup() {
+  rm -f "$lock_dir"/fetch-timeout.*
   rm -f "$lock_dir/pid"
   rmdir "$lock_dir" 2>/dev/null || true
 }
@@ -133,6 +143,45 @@ report() {
   printf 'Git repo sync [%s] | %s | %s | %s | %s\n' \
     "$machine_id" "$(relative_repo "$repo_path")" "$branch" "$state" "$detail"
   results=$((results + 1))
+}
+
+fetch_state="FETCH_FAILED"
+
+fetch_origin() {
+  local repo_path="$1"
+  local fetch_pid watchdog_pid timeout_marker fetch_status
+
+  timeout_marker="$(mktemp "$lock_dir/fetch-timeout.XXXXXX")"
+  rm -f "$timeout_marker"
+  GIT_TERMINAL_PROMPT=0 git -C "$repo_path" fetch --prune origin >/dev/null 2>&1 &
+  fetch_pid=$!
+  perl -e '
+    my ($delay, $pid, $marker) = @ARGV;
+    sleep $delay;
+    if (kill 0, $pid) {
+      open my $handle, ">", $marker or exit 1;
+      print {$handle} "timed out\\n";
+      close $handle;
+      kill "TERM", $pid;
+    }
+  ' "$fetch_timeout_seconds" "$fetch_pid" "$timeout_marker" >/dev/null 2>&1 &
+  watchdog_pid=$!
+
+  if wait "$fetch_pid"; then
+    fetch_status=0
+  else
+    fetch_status=$?
+  fi
+  kill -TERM "$watchdog_pid" 2>/dev/null || true
+  wait "$watchdog_pid" 2>/dev/null || true
+
+  if [[ -f "$timeout_marker" ]]; then
+    fetch_state="FETCH_TIMED_OUT"
+  else
+    fetch_state="FETCH_FAILED"
+  fi
+  rm -f "$timeout_marker"
+  return "$fetch_status"
 }
 
 sync_branch() {
@@ -227,8 +276,8 @@ sync_repo() {
     return
   fi
 
-  if ! git -C "$repo_path" fetch --prune origin >/dev/null 2>&1; then
-    report "$repo_path" "$current_branch" "FETCH_FAILED" "remote state was not changed locally"
+  if ! fetch_origin "$repo_path"; then
+    report "$repo_path" "$current_branch" "$fetch_state" "remote state was not changed locally"
     failures=$((failures + 1))
     return
   fi

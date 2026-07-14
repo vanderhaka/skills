@@ -71,4 +71,11 @@ bash "$sync_script" --machine test --root "$repos_root" | grep -F 'DIVERGED' >/d
 after_head="$(git -C "$repo" rev-parse HEAD)"
 test "$before_head" = "$after_head"
 
+git -C "$repo" remote set-url origin 'file:///missing/git-repo-sync-remote.git'
+if fetch_failure_output="$(GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS=1 bash "$sync_script" --machine test --root "$repos_root" 2>&1)"; then
+  echo "git-repo-sync tests: FAIL invalid remote unexpectedly synced" >&2
+  exit 1
+fi
+printf '%s\n' "$fetch_failure_output" | grep -E 'FETCH_(FAILED|TIMED_OUT)' >/dev/null
+
 printf 'git-repo-sync tests: PASS\n'

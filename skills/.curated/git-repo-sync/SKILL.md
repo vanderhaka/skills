@@ -53,8 +53,10 @@ explicitly so their identity and scope are visible in the automation itself.
 - Sync the current branch in every discovered repository. Also push committed
   local-only work from inactive branches that already exist on `origin`; never
   recreate a remote branch that was deleted elsewhere.
-- Treat repositories without `origin`, detached `HEAD`s, failed fetches, and
-  stale locks as explicit warnings.
+- Treat repositories without `origin`, detached `HEAD`s, failed or timed-out
+  fetches, and stale locks as explicit warnings. Fetches disable interactive
+  Git credential prompts and time out after 45 seconds by default; set
+  `GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS` to a positive integer to adjust it.
 
 ## Output
 
