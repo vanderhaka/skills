@@ -300,3 +300,31 @@ test('safe status output never discloses provider secrets', () => {
   assert.equal(stdout.includes(volumePassword), false)
   assert.equal(stdout.includes('fake-login'), false)
 })
+
+test('REMEDIATE uses the same demand capability gate as ACT', () => {
+  const { status, output } = runCheck({
+    mode: 'REMEDIATE',
+    envText: ['DATAFORSEO_LOGIN=fake-login', 'DATAFORSEO_PASSWORD=fake-password'].join('\n'),
+    tracker: { siteUrl: 'https://www.client.example' },
+  })
+
+  assert.equal(status, 0)
+  assert.equal(output.modeReady, true)
+  assert.deepEqual(output.requiredForMode, ['gscExactProperty|volume'])
+})
+
+test('rejects arbitrary child commands instead of exporting loaded secrets to them', () => {
+  const root = mkdtempSync(join(tmpdir(), 'seo-search-env-command-test-'))
+  const envFile = join(root, 'search.env')
+  const privateValue = 'must-not-appear-in-output'
+  writeFileSync(envFile, `SERPAPI_KEY=${privateValue}\n`)
+
+  const result = spawnSync(process.execPath, [script, '--', 'env'], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { HOME: root, PATH: process.env.PATH, CODEX_SEARCH_ENV_FILE: envFile },
+  })
+
+  assert.equal(result.status, 64)
+  assert.equal(`${result.stdout}${result.stderr}`.includes(privateValue), false)
+})

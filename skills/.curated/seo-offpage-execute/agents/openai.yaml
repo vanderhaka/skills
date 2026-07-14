@@ -1,0 +1,7 @@
+interface:
+  display_name: "SEO Off-Page Execute"
+  short_description: "Execute one approved external SEO action"
+  default_prompt: "Use $seo-offpage-execute to execute exactly one owner-approved queued SEO action."
+
+policy:
+  allow_implicit_invocation: false

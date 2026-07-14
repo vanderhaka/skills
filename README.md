@@ -80,7 +80,8 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `prove-production-fix` — verify an explicitly authorized production fix through local, deployment, and live evidence without crossing deployment authority boundaries.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one or more feature slices while preserving invariants, including a `plan-only` mode for dependency-ordered slice plans.
-- `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
+- `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
+- `seo-offpage-execute` — explicit-only execution of one owner-approved external SEO queue action with lifecycle evidence and no inflated backlink claim.
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
 - `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.

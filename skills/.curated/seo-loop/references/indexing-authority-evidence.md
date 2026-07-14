@@ -18,14 +18,15 @@ rows in a dated artifact under `docs/seo-loop/`; append the compact contract bel
 - Artifacts contain no credentials, raw private provider payloads, customer data, or invented
   success claims. A provider error is evidence failure, never a zero result.
 
-Every contract contains `version: 1`, a unique `runId`, an ISO `capturedAt`, a relative
-`artifact` path under `docs/seo-loop/`, and `mutation: "read-only"`.
+New contracts use `version: 2`, a unique `runId`, an ISO `capturedAt`, a relative `artifact`
+path under `docs/seo-loop/`, and `mutation: "read-only"`. Version 1 remains valid as immutable
+history, but the latest contract of each kind must be version 2.
 
 ## Indexing contract
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "runId": "measure-YYYYMMDD-indexing",
   "kind": "indexing",
   "capturedAt": "YYYY-MM-DDTHH:mm:ss.sssZ",
@@ -60,6 +61,27 @@ Every contract contains `version: 1`, a unique `runId`, an ISO `capturedAt`, a r
       "unknown": 0
     }
   },
+  "priorityDecisionCount": 1,
+  "priorityDecisions": [
+    {
+      "url": "https://www.example.com/commercial-page",
+      "googleState": "crawled_not_indexed",
+      "liveState": "indexable",
+      "commercialPriority": "high",
+      "demand": {
+        "status": "evidenced",
+        "query": "example service",
+        "source": "gsc",
+        "impressions28d": 120
+      },
+      "parentHub": {
+        "status": "present",
+        "url": "https://www.example.com/services"
+      },
+      "internalLinkStatus": "missing",
+      "mechanism": "internal-link"
+    }
+  ],
   "reliability": {
     "concurrency": 4,
     "timeoutMs": 30000,
@@ -83,11 +105,17 @@ Recovery order is deterministic: provider/evidence retries, technical defects, c
 pages, then supporting pages. Request indexing is an owner action after live indexability and
 canonical proof; it is not an automated recovery step.
 
+Every priority decision names the next mechanism: `internal-link`, `canonical`, `robots`,
+`sitemap`, `redirect`, `thin-render`, `cooldown`, `owner-request-indexing`, or `none`. A live,
+indexable, non-indexed priority URL cannot use `none`; the run must choose a repair, an
+owner-gated request, or a dated cooldown. Demand evidence may be `null` only when the decision
+records that no defensible demand signal was available.
+
 ## Authority contract
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "runId": "measure-YYYYMMDD-authority",
   "kind": "authority",
   "capturedAt": "YYYY-MM-DDTHH:mm:ss.sssZ",
@@ -106,7 +134,21 @@ canonical proof; it is not an automated recovery step.
   "responseValidation": {
     "strictEnvelope": true,
     "explicitZeroShape": true
-  }
+  },
+  "prospectCount": 1,
+  "prospects": [
+    {
+      "domain": "industry.example",
+      "mechanism": "eligible-directory",
+      "destination": "https://www.example.com/commercial-page",
+      "relevanceEvidence": ["The directory lists this exact service category in the target market."],
+      "dedupeKey": "industry.example|supplier-directory|/commercial-page",
+      "ownerPrerequisite": "Approve the public business details and submission.",
+      "nextAction": "Owner reviews the prepared directory submission.",
+      "linkAttributeEvidence": "unknown",
+      "status": "awaiting-owner"
+    }
+  ]
 }
 ```
 
@@ -124,9 +166,14 @@ provider-envelope fixtures; an adapter that bypasses equivalent checks cannot se
 `strictEnvelope: true`.
 
 Prospect artifacts require target domain, mechanism, destination page/asset, relevance
-evidence, dedupe key, and status `awaiting-owner`. Reject paid-link offers, PBNs, bulk guest-post
-networks, irrelevant rank-zero intersections, and any destination under retain/consolidate
-review. Disavow is never automatic and is never proposed from provider spam score alone.
+evidence, dedupe key, owner prerequisite, next action, link-attribute evidence, and lifecycle
+status. Use `awaiting-owner`, `approved`, `submitted`, `live`, or `rejected` without collapsing
+the states: approval is not submission, and submission is not a backlink. Only a prospect with
+status `live`, `linkAttributeEvidence: "verified"`, and an observed URL counts as an acquired
+link. Provider rank is secondary evidence, never the reason a prospect is relevant. Reject
+paid-link offers, PBNs, bulk guest-post networks, irrelevant intersections, and destinations
+under retain/consolidate review. Disavow is never automatic and is never proposed from provider
+spam score alone.
 
 ## Completion criterion
 
@@ -138,4 +185,5 @@ Validate before closeout:
 
 ```bash
 node "$HOME/.codex/skills/seo-loop/scripts/validate-evidence-contract.mjs" docs/seo-loop/tracker.json
+node "$HOME/.codex/skills/seo-loop/scripts/validate-opportunity-contract.mjs" docs/seo-loop/tracker.json
 ```

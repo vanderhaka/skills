@@ -73,6 +73,12 @@ test('unresolved GBP explicitly preserves local website SEO eligibility', () => 
   assert.deepEqual(output.globalActBlockers, []);
 });
 
+test('bootstrap adds remediation contracts without clobbering tracker state', () => {
+  const first = runBootstrap(ready, { trackerOverrides: { completedRuns: [{ runId: 'existing' }] } });
+  assert.deepEqual(first.tracker.remediationContracts, []);
+  assert.deepEqual(first.tracker.completedRuns, [{ runId: 'existing' }]);
+});
+
 test('volume evidence keeps conservative ACT available during temporary GSC failure', () => {
   const { output } = runBootstrap({ ...ready, gscVerified: false });
   assert.equal(output.actContentEditsAllowed, true);

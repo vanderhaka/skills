@@ -59,8 +59,9 @@ diagnosis:
 |---|---|---|
 | `ctr` (pos ≤ 10, CTR below expected) | title, meta description, rich-result eligibility | H1-only, body-only |
 | `position` (pos 11–30) | content depth, intent restructuring, internal links w/ descriptive anchors | metadata rephrasing if a prior title-meta change on this page scored flat/declined |
-| `index` (not indexed / excluded) | Only the mechanism proved by separate live indexability and Google-state evidence: canonical, robots, sitemap, redirects, or thin-render fixes | new content; any page edit justified only by a provider error |
+| `index` (not indexed / excluded) | Only the mechanism proved by a version 2 indexing evidence run: internal link, canonical, robots, sitemap, redirect, thin-render, or cooldown | new content; rewriting a live-indexable page merely because Google has not indexed it; any edit justified only by a provider error |
 | `intent` (ranking for the wrong thing) | page copy rework to match SERP intent | metadata-only |
+| `cannibalization` (multiple URLs for one query) | declared owner differentiation, misleading-anchor cleanup, or evidence-backed duplicate-intent consolidation | new pages; broad anchor deletion; changes without one owner URL |
 | `authority` (pos 31+ everywhere, healthy on-page) | none on-page — route to OFFPAGE | any on-page edit "just in case" |
 
 ## Gate 9 — New pages
@@ -82,4 +83,6 @@ One implementation commit + one deploy, exactly. The implementation commit must 
 claim closeout, route cooldown, and tracker/ledger entry, using explicit
 `pending-final-response` placeholders for commit/deployment/live-proof/IndexNow values that
 cannot be known until after push. If the plan needs another commit or deploy, the change is
-too big for one ACT run — ship the smallest gated slice or use another forward-motion lane.
+too big for one ACT run — ship the smallest gated slice or use REMEDIATE when the owner has
+explicitly authorized an existing-content batch. After production proof, the ephemeral receipt
+must pass `scripts/validate-act-closeout.mjs`; repository placeholders never count as proof.

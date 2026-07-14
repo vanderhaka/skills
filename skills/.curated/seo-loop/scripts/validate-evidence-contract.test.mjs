@@ -43,6 +43,22 @@ const indexing = {
   },
 };
 
+const indexingV2 = {
+  ...indexing,
+  version: 2,
+  priorityDecisionCount: 1,
+  priorityDecisions: [{
+    url: 'https://www.example.com/service/adelaide',
+    googleState: 'crawled_not_indexed',
+    liveState: 'indexable',
+    commercialPriority: 'high',
+    demand: { status: 'evidenced', query: 'service adelaide', source: 'gsc', impressions28d: 40 },
+    parentHub: { status: 'missing', url: 'https://www.example.com/services' },
+    internalLinkStatus: 'missing',
+    mechanism: 'internal-link',
+  }],
+};
+
 const authority = {
   version: 1,
   runId: 'measure-20260713-authority',
@@ -61,6 +77,24 @@ const authority = {
     brokenPages: 0,
   },
   responseValidation: { strictEnvelope: true, explicitZeroShape: true },
+};
+
+const authorityV2 = {
+  ...authority,
+  version: 2,
+  runId: 'measure-20260714-authority',
+  prospectCount: 1,
+  prospects: [{
+    domain: 'directory.example',
+    mechanism: 'eligible-directory',
+    destination: 'https://example.com/service',
+    relevanceEvidence: ['Industry-specific directory with an eligible free listing'],
+    dedupeKey: 'directory-example-service',
+    ownerPrerequisite: 'Approve the final business description',
+    nextAction: 'Prepare the approved submission in seo-offpage-execute',
+    linkAttributeEvidence: 'unknown',
+    status: 'awaiting-owner',
+  }],
 };
 
 test('accepts a complete exact-property full index audit', () => {
@@ -122,6 +156,42 @@ test('accepts an explicit authority zero with strict provider validation', () =>
   assert.deepEqual(validateEvidenceContract(authority), []);
 });
 
+test('accepts version 2 indexing decisions with a proved crawl-path mechanism', () => {
+  assert.deepEqual(validateEvidenceContract(indexingV2), []);
+});
+
+test('rejects live-indexable non-indexed decisions without a recovery decision', () => {
+  const invalid = {
+    ...indexingV2,
+    priorityDecisions: [{ ...indexingV2.priorityDecisions[0], mechanism: 'none' }],
+  };
+  assert.match(validateEvidenceContract(invalid).join('\n'), /crawl-path action or cooldown/);
+});
+
+test('accepts structured backlink prospects without claiming an earned link', () => {
+  assert.deepEqual(validateEvidenceContract(authorityV2), []);
+});
+
+test('requires verified observation before a prospect counts as live', () => {
+  const invalid = {
+    ...authorityV2,
+    prospects: [{ ...authorityV2.prospects[0], status: 'live' }],
+  };
+  const errors = validateEvidenceContract(invalid).join('\n');
+  assert.match(errors, /verified linkAttributeEvidence/);
+  assert.match(errors, /observedUrl/);
+});
+
+test('rejects incomplete or duplicate prospect rows', () => {
+  const duplicate = { ...authorityV2.prospects[0] };
+  const invalid = {
+    ...authorityV2,
+    prospectCount: 2,
+    prospects: [authorityV2.prospects[0], duplicate],
+  };
+  assert.match(validateEvidenceContract(invalid).join('\n'), /dedupeKey must be unique/);
+});
+
 test('rejects authority evidence that can collapse malformed responses into zero', () => {
   const invalid = {
     ...authority,
@@ -137,5 +207,13 @@ test('requires the tracker collection and rejects duplicate contracts', () => {
   assert.match(
     validateEvidenceTracker({ evidenceContracts: [indexing, indexing] }).join('\n'),
     /duplicate runId and kind/,
+  );
+});
+
+test('keeps version 1 evidence as history while requiring version 2 latest', () => {
+  assert.deepEqual(validateEvidenceTracker({ evidenceContracts: [authority, authorityV2] }), []);
+  assert.match(
+    validateEvidenceTracker({ evidenceContracts: [authorityV2, authority] }).join('\n'),
+    /latest contract version must be 2/,
   );
 });

@@ -17,7 +17,7 @@ const lanes = (completed = 'onPage') => Object.fromEntries(
   }])
 );
 const action = {
-  version: 1,
+  version: 2,
   runId: 'act-20260712-test',
   date: '2026-07-12',
   blockedLanes: [{
@@ -28,7 +28,8 @@ const action = {
   }],
   lanes: lanes(),
   meaningfulAction: {
-    lane: 'onPage', type: 'content-depth', target: '/service', expectedEffect: 'Improve query relevance',
+    lane: 'onPage', type: 'content-depth', mutationClass: 'repository-write',
+    target: '/service', expectedEffect: 'Improve query relevance',
     evidence: [evidence('gsc-query', '20 qualifying impressions')], proof: ['commit abc', 'live URL checked'],
   },
   outcome: 'shipped',
@@ -150,18 +151,15 @@ test('rejects impossible evidence dates without crashing', () => {
 });
 
 for (const type of [
-  'request-indexing',
-  'sitemap-submission',
-  'indexnow',
-  'directory-submission',
-  'profile-submission',
-  'outreach-send',
-  'disavow-upload',
+  'citation-publish',
+  'account-create',
+  'listing-submit',
+  'email-pitch',
 ]) {
-  test(`rejects owner-gated ${type} without action-time approval evidence`, () => {
+  test(`rejects external-write ${type} without action-time approval evidence`, () => {
     const invalid = {
       ...action,
-      meaningfulAction: { ...action.meaningfulAction, type },
+      meaningfulAction: { ...action.meaningfulAction, type, mutationClass: 'external-write' },
     };
 
     assert.match(
@@ -176,7 +174,8 @@ test('accepts an owner-gated action with same-run explicit approval evidence', (
     ...action,
     meaningfulAction: {
       ...action.meaningfulAction,
-      type: 'request-indexing',
+      type: 'citation-publish',
+      mutationClass: 'external-write',
       evidence: [
         ...action.meaningfulAction.evidence,
         evidence('owner-action-approval', 'approved', { source: 'direct owner message' }),
@@ -196,6 +195,7 @@ test('keeps external-action drafts eligible without owner approval', () => {
       ...action.meaningfulAction,
       lane: 'authority',
       type: 'directory-submission-draft',
+      mutationClass: 'draft',
       target: 'docs/seo-loop/offpage/example-directory.md',
       evidence: [evidence('directory-review', 'Relevant directory submission was prepared for owner review')],
     },
@@ -204,12 +204,13 @@ test('keeps external-action drafts eligible without owner approval', () => {
   assert.deepEqual(validateForwardMotionContract(contract), []);
 });
 
-test('rejects stale or non-approved owner-action evidence', () => {
+test('rejects stale or non-approved owner-action evidence for external-write', () => {
   const invalid = {
     ...action,
     meaningfulAction: {
       ...action.meaningfulAction,
       type: 'indexnow-submission',
+      mutationClass: 'external-write',
       evidence: [
         ...action.meaningfulAction.evidence,
         evidence('owner-action-approval', 'awaiting-owner', {
@@ -226,12 +227,13 @@ test('rejects stale or non-approved owner-action evidence', () => {
   );
 });
 
-test('rejects inferred approval that does not come from the owner or user', () => {
+test('rejects inferred approval that does not come from the owner or user for external-write', () => {
   const invalid = {
     ...action,
     meaningfulAction: {
       ...action.meaningfulAction,
       type: 'sitemap-submission',
+      mutationClass: 'external-write',
       evidence: [
         ...action.meaningfulAction.evidence,
         evidence('owner-action-approval', 'approved', { source: 'automation inference' }),
@@ -242,5 +244,121 @@ test('rejects inferred approval that does not come from the owner or user', () =
   assert.match(
     validateForwardMotionContract(invalid).join('\n'),
     /requires explicit action-time owner approval evidence/
+  );
+});
+
+test('requires an explicit mutationClass on version 2 meaningful actions', () => {
+  const { mutationClass: _mutationClass, ...withoutMutationClass } = action.meaningfulAction;
+  const invalid = { ...action, meaningfulAction: withoutMutationClass };
+
+  assert.match(
+    validateForwardMotionContract(invalid).join('\n'),
+    /meaningfulAction mutationClass must be repository-write, draft, or external-write/
+  );
+});
+
+test('does not infer owner approval requirements from free-form action type', () => {
+  const contract = {
+    ...action,
+    meaningfulAction: {
+      ...action.meaningfulAction,
+      type: 'citation-publish',
+      mutationClass: 'repository-write',
+    },
+  };
+
+  assert.deepEqual(validateForwardMotionContract(contract), []);
+});
+
+for (const result of [
+  'Email sent to the publication',
+  'Listing submitted successfully',
+  'Citation published by the directory',
+  'Directory profile is live',
+  'live',
+]) {
+  test(`rejects a draft result that claims an external mutation: ${result}`, () => {
+    const invalid = {
+      ...action,
+      outcome: 'drafted',
+      lanes: lanes('authority'),
+      meaningfulAction: {
+        ...action.meaningfulAction,
+        lane: 'authority',
+        type: 'prospect-draft',
+        mutationClass: 'draft',
+        evidence: [evidence('draft-result', result)],
+        proof: ['owner review artifact'],
+      },
+    };
+
+    assert.match(
+      validateForwardMotionContract(invalid).join('\n'),
+      /draft must not claim an external action was sent, submitted, published, or live/
+    );
+  });
+}
+
+for (const result of [
+  'Email pitch sent to editor',
+  'Business listing submitted',
+  'Citation published on partner site',
+  'Directory profile is live',
+]) {
+  test(`rejects a repository-write result that claims an external mutation: ${result}`, () => {
+    const invalid = {
+      ...action,
+      meaningfulAction: {
+        ...action.meaningfulAction,
+        evidence: [evidence('mutation-result', result)],
+      },
+    };
+
+    assert.match(
+      validateForwardMotionContract(invalid).join('\n'),
+      /repository-write must not claim an external mutation/
+    );
+  });
+}
+
+test('keeps repository deployment and live-site proof valid', () => {
+  const contract = {
+    ...action,
+    meaningfulAction: {
+      ...action.meaningfulAction,
+      evidence: [evidence('live-page', 'Production URL is indexable after deployment')],
+      proof: ['commit abc', 'production URL live check passed'],
+    },
+  };
+
+  assert.deepEqual(validateForwardMotionContract(contract), []);
+});
+
+test('keeps version 1 history readable without retroactive mutationClass requirements', () => {
+  const legacy = {
+    ...action,
+    version: 1,
+    meaningfulAction: {
+      ...action.meaningfulAction,
+      type: 'citation-publish',
+    },
+  };
+  delete legacy.meaningfulAction.mutationClass;
+
+  assert.deepEqual(validateForwardMotionContract(legacy), []);
+  assert.deepEqual(validateTracker({ forwardMotionContracts: [legacy, action] }), []);
+});
+
+test('requires the latest tracker contract to use version 2', () => {
+  const legacy = {
+    ...action,
+    version: 1,
+    meaningfulAction: { ...action.meaningfulAction },
+  };
+  delete legacy.meaningfulAction.mutationClass;
+
+  assert.match(
+    validateTracker({ forwardMotionContracts: [action, legacy] }).join('\n'),
+    /forwardMotionContracts\[1\]: latest contract version must be 2/
   );
 });

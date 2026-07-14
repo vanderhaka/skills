@@ -66,11 +66,13 @@ hold applies only to its lane; continue work from unaffected lanes.
      indexed-version state separate from live indexability. A provider error is missing
      evidence and never a page diagnosis.
      (`site:` estimate only as a rough cross-check, labeled approximate).
-   - Cannibalization: two URLs alternating on one query.
+   - Cannibalization: two URLs alternating on one query. Declare one owner URL, competing
+     query-page evidence, misleading internal anchors, and one bounded repair type.
    - Decay: pages whose clicks/position dropped vs the prior period.
-   Diagnose each item (`ctr|position|index|intent|authority`) and set `allowedFixTypes`
+   Diagnose each item (`ctr|position|index|intent|cannibalization|authority`) and set `allowedFixTypes`
    per gates.md Gate 8. Set `score` for ranking (demand-passed items only). Authority items
-   route to the OFFPAGE queue, not the ACT board.
+   route to the OFFPAGE queue, not the ACT board. Pass
+   `scripts/validate-opportunity-contract.mjs` before closeout.
 4. **Provider health.** Ping each configured provider once. Increment
    `providerHealth[x].consecutiveFailures` on failure; at 3, set `status: "dead"`, add a
    maintenance item to the board, and stop calling it in ACT/OFFPAGE until repaired.
@@ -89,7 +91,10 @@ hold applies only to its lane; continue work from unaffected lanes.
 2. Record before-evidence in a new active claim: exact URL, query, diagnosis, GSC numbers,
    volume evidence, chosen change type, expected metric to move, claimed files.
 3. Implement the smallest fix matching `allowedFixTypes`. Focused tests (RED/GREEN where a
-   testable signal exists), touched-file lint/format, typecheck/build as risk requires.
+   testable signal exists), touched-file lint/format, typecheck/build as risk requires. Before
+   a build, pass `scripts/validate-safe-execution.mjs`; a verification command may not read env
+   files, deploy, upload provider artifacts with mutation credentials, or use an unverified
+   linked hosting project.
 4. Before committing, set `routeCooldowns[route] = today + 21d`, increment
    `tacticStats[changeType].shipped`, and move the claim to `completedRuns` with
    `changeType`, `gscDataDate`, URL/query, and explicit `pending-final-response`
@@ -101,7 +106,8 @@ hold applies only to its lane; continue work from unaffected lanes.
    directory/profile submissions, outreach sends, and disavow remain `awaiting-owner` unless
    the owner gives explicit action-time approval. Report final commit/deployment/live-proof and
    any approved-submission result in the final response and next MEASURE/outcome ledger. Do not
-   create a post-deploy closeout commit.
+   create a post-deploy closeout commit. Create an ephemeral closeout receipt from read-only
+   deployment/live checks and pass `scripts/validate-act-closeout.mjs`; never commit the receipt.
 6. If no current board item passes, use the forward-motion ladder from SKILL.md. Refresh
    MEASURE steps 1 and 3, evaluate other routes and tactics, then attempt one evidenced
    technical/indexing/internal-link maintenance action, one non-GBP OFFPAGE-style draft, or
@@ -117,6 +123,30 @@ hold applies only to its lane; continue work from unaffected lanes.
    behavior-preservation confidence 0–100. Report owner holds as lane-specific and name the
    unaffected SEO work that continued.
 
+## REMEDIATE (explicit owner request) — existing-content batch. One commit, one deploy.
+
+Use only when the owner explicitly requests a batch review/fix of current pages. This branch
+does not run on a schedule and never creates new pages, redirects, listings, or provider actions.
+
+1. Rank existing routes by current demand and business value. Default to 10; obey the owner's
+   smaller limit; hard cap 30. Every route needs one query, diagnosis, demand source, review of
+   the current content, intended change, and 21-day cooldown. Index diagnoses also require a
+   version 2 indexing evidence run.
+2. Declare the batch in `tracker.remediationContracts` and pass
+   `scripts/validate-remediation-contract.mjs` before editing. Claim every touched file.
+3. Repair only the declared routes. Preserve useful current content, use one query owner, and
+   reject cosmetic churn, doorway variants, unsupported claims, and new-page work.
+4. Run focused regression checks plus `scripts/validate-safe-execution.mjs` before any build.
+   Commit source, tracker, ledger, contract, and every cooldown together once; push once; allow
+   one production deployment; prove the custom domain.
+5. Pass `scripts/validate-act-closeout.mjs` with an ephemeral receipt. Report every route,
+   intentional change, preserved behavior, evidence, one commit/deployment, skipped checks,
+   residual risk, and behavior-preservation confidence.
+
+Completion criterion: every declared route is changed or explicitly removed from the contract
+before commit, all remaining routes pass the contract, and exactly one commit/deployment has
+custom-domain proof. Partial undeclared work fails the run.
+
 ## OFFPAGE (2–3×/week) — authority and presence. Drafts only. No app-source edits, no deploys.
 
 For local businesses, check `tracker.bootstrapContract.gbpResolved`. If it is `false`, block
@@ -127,6 +157,9 @@ linkable assets, unlinked mentions, and outreach. If the same GBP owner action i
 recorded, do not create another duplicate hold entry.
 
 Work the `tracker.offpageQueue` (seeded by MEASURE/STRATEGY; add items as discovered).
+If five or more items are already `awaiting-owner`, the queue is saturated: do not create more
+prospects. Recheck up to three submitted items for a live link, then report the three highest-value
+owner decisions. Use `$seo-offpage-execute` only when the owner explicitly authorizes one action.
 Allowed actions, one or two per run, each producing an artifact under `docs/seo-loop/offpage/`:
 1. **Citations/directories:** prepare a complete submission draft (business details, category,
    description, URL) for one relevant directory (software directories, alternativeto-style
@@ -139,7 +172,7 @@ Allowed actions, one or two per run, each producing an artifact under `docs/seo-
 4. **Unlinked mentions:** search for brand mentions without links; queue outreach drafts.
 5. **GBP/local:** prepare GBP posts/updates as drafts; record local-pack gaps.
 **Hard rule: never send, submit, post, or email anything externally. Every artifact ends
-`awaiting-owner`. Sending is the owner's click.** Report: queue state, drafts produced with
+`awaiting-owner`. External execution belongs to `$seo-offpage-execute`.** Report: queue state, drafts produced with
 paths, and what the owner needs to approve.
 
 ## STRATEGY (monthly) — the loop's judgment. Owner-facing. No source edits.

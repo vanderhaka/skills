@@ -5,7 +5,7 @@ single source of truth for its shape and completion rules.
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "runId": "act-YYYYMMDD-slug",
   "date": "YYYY-MM-DD",
   "blockedLanes": [
@@ -46,6 +46,7 @@ single source of truth for its shape and completion rules.
   "meaningfulAction": {
     "lane": "internalLinks",
     "type": "internal-links",
+    "mutationClass": "repository-write",
     "target": "https://www.example.com/page",
     "expectedEffect": "Improve relevance and discovery for the evidenced query",
     "evidence": [
@@ -70,14 +71,23 @@ Rules:
   is evidence within its lane, not permission to omit other lanes.
 - `shipped`, `drafted`, and `repaired` require `meaningfulAction`. Its lane must be marked
   `completed`; target, expected effect, evidence, and proof must be non-empty.
+- Every new action uses contract `version: 2` and declares exactly one `mutationClass`:
+  - `repository-write` changes only the repository/site. It must not claim an external
+    submission, send, publication, or third-party listing going live. Production deployment
+    and live-site verification remain valid repository proof.
+  - `draft` prepares an owner-review artifact without acting externally. Its evidence results
+    and proof must not claim that the drafted action was sent, submitted, published, or live.
+  - `external-write` mutates a third-party system. It always requires action-time approval
+    evidence on the contract date: `kind: "owner-action-approval"`, an owner/user source, a
+    full ISO timestamp, and `result: "approved"`.
+- `type` remains a descriptive label and never determines approval. Classify the mutation
+  boundary explicitly with `mutationClass`.
+- Version 1 entries are immutable history and remain valid without `mutationClass`. The latest
+  tracker entry must be version 2, so every new ACT record uses the explicit boundary.
 - `no-op` forbids `meaningfulAction` and requires all six lanes to be `exhausted` with
   evidence. An owner or provider block in one lane cannot justify a full no-op.
 - Tracker-only edits, repeated blocker notes, and cosmetic changes are not meaningful actions.
 - `local` and `localSEO` are invalid broad blocker names; use `gbpProviderAccess` for the
   provider-specific hold and continue evidenced local website work.
-- Search Console request indexing, sitemap submission, IndexNow, directory/profile
-  submission, outreach sends, and disavow upload require an action-time approval evidence
-  object dated on the contract date: `kind: "owner-action-approval"`, an owner/user source,
-  a full ISO timestamp, and `result: "approved"`. Drafts do not require approval.
 - Validate before closeout:
   `node "$HOME/.codex/skills/seo-loop/scripts/validate-forward-motion.mjs" docs/seo-loop/tracker.json`

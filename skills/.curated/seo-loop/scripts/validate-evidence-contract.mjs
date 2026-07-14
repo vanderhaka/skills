@@ -29,6 +29,30 @@ const SUMMARY_FIELDS = [
   'brokenPages',
 ];
 
+const CONTRACT_VERSIONS = new Set([1, 2]);
+const PROSPECT_MECHANISMS = new Set([
+  'earned-editorial',
+  'eligible-directory',
+  'verified-partnership',
+  'discovery-only',
+  'paid-no-link',
+  'rejected',
+]);
+const PROSPECT_STATUSES = new Set(['awaiting-owner', 'approved', 'submitted', 'live', 'rejected']);
+const LINK_ATTRIBUTE_EVIDENCE = new Set(['verified', 'unknown']);
+const COMMERCIAL_PRIORITIES = new Set(['high', 'medium', 'low']);
+const INDEX_REPAIR_MECHANISMS = new Set([
+  'internal-link',
+  'canonical',
+  'robots',
+  'sitemap',
+  'redirect',
+  'thin-render',
+  'cooldown',
+  'owner-request-indexing',
+  'none',
+]);
+
 const present = (value) => typeof value === 'string' && value.trim().length > 0;
 const nonNegativeInteger = (value) => Number.isInteger(value) && value >= 0;
 const positiveInteger = (value) => Number.isInteger(value) && value > 0;
@@ -36,7 +60,7 @@ const isoTimestamp = (value) =>
   present(value) && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
 
 function validateShared(contract, errors) {
-  if (contract.version !== 1) errors.push('version must be 1');
+  if (!CONTRACT_VERSIONS.has(contract.version)) errors.push('version must be 1 or 2');
   if (!present(contract.runId)) errors.push('runId is required');
   if (!isoTimestamp(contract.capturedAt)) errors.push('capturedAt must be an ISO timestamp');
   if (contract.mutation !== 'read-only') errors.push('mutation must be read-only');
@@ -46,6 +70,84 @@ function validateShared(contract, errors) {
   if (typeof contract.artifact === 'string' && contract.artifact.includes('..')) {
     errors.push('artifact must not traverse directories');
   }
+}
+
+function sameSiteUrl(value, siteUrl) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, '') === new URL(siteUrl).hostname.replace(/^www\./, '');
+  } catch {
+    return false;
+  }
+}
+
+function validateDemandEvidence(demand, label, errors) {
+  if (!demand || typeof demand !== 'object' || Array.isArray(demand)) {
+    errors.push(`${label} demand object is required`);
+    return;
+  }
+  if (!['evidenced', 'none'].includes(demand.status)) {
+    errors.push(`${label} demand status must be evidenced or none`);
+  }
+  if (demand.status === 'evidenced') {
+    if (!present(demand.query)) errors.push(`${label} evidenced demand query is required`);
+    if (!present(demand.source)) errors.push(`${label} evidenced demand source is required`);
+    const hasMetric = nonNegativeInteger(demand.impressions28d)
+      || (typeof demand.monthlyVolume === 'number' && Number.isFinite(demand.monthlyVolume) && demand.monthlyVolume >= 0);
+    if (!hasMetric) errors.push(`${label} evidenced demand requires impressions28d or monthlyVolume`);
+  } else if (!present(demand.reason)) {
+    errors.push(`${label} demand none requires a reason`);
+  }
+}
+
+function validatePriorityDecisions(contract, errors) {
+  if (!Array.isArray(contract.priorityDecisions)) {
+    errors.push('priorityDecisions must be an array');
+    return;
+  }
+  if (!nonNegativeInteger(contract.priorityDecisionCount)
+    || contract.priorityDecisionCount !== contract.priorityDecisions.length) {
+    errors.push('priorityDecisionCount must equal priorityDecisions length');
+  }
+
+  const seen = new Set();
+  contract.priorityDecisions.forEach((decision, index) => {
+    const label = `priorityDecisions[${index}]`;
+    if (!decision || typeof decision !== 'object' || Array.isArray(decision)) {
+      errors.push(`${label} must be an object`);
+      return;
+    }
+    if (!sameSiteUrl(decision.url, contract.siteUrl)) errors.push(`${label} url must match siteUrl`);
+    if (seen.has(decision.url)) errors.push(`${label} url must be unique`);
+    seen.add(decision.url);
+    if (!GOOGLE_INDEX_STATES.includes(decision.googleState)) errors.push(`${label} googleState is invalid`);
+    if (!LIVE_INDEXABILITY_STATES.includes(decision.liveState)) errors.push(`${label} liveState is invalid`);
+    if (!COMMERCIAL_PRIORITIES.has(decision.commercialPriority)) {
+      errors.push(`${label} commercialPriority must be high, medium, or low`);
+    }
+    validateDemandEvidence(decision.demand, label, errors);
+    if (!['present', 'missing', 'not-applicable'].includes(decision.internalLinkStatus)) {
+      errors.push(`${label} internalLinkStatus must be present, missing, or not-applicable`);
+    }
+    if (!decision.parentHub || typeof decision.parentHub !== 'object') {
+      errors.push(`${label} parentHub object is required`);
+    } else {
+      if (!['present', 'missing', 'not-applicable'].includes(decision.parentHub.status)) {
+        errors.push(`${label} parentHub status must be present, missing, or not-applicable`);
+      }
+      if (decision.parentHub.status !== 'not-applicable' && !sameSiteUrl(decision.parentHub.url, contract.siteUrl)) {
+        errors.push(`${label} parentHub url must match siteUrl`);
+      }
+    }
+    if (!INDEX_REPAIR_MECHANISMS.has(decision.mechanism)) errors.push(`${label} mechanism is invalid`);
+    if (decision.liveState === 'indexable'
+      && ['unknown', 'discovered_not_indexed', 'crawled_not_indexed'].includes(decision.googleState)
+      && decision.mechanism === 'none') {
+      errors.push(`${label} live-indexable non-indexed URL requires a crawl-path action or cooldown decision`);
+    }
+    if (decision.mechanism === 'content-rewrite') {
+      errors.push(`${label} must not use content-rewrite solely because the URL is unindexed`);
+    }
+  });
 }
 
 function expectedProperty(siteUrl) {
@@ -159,6 +261,55 @@ function validateIndexing(contract, errors) {
       if (reliability[field] !== true) errors.push(`reliability ${field} must be true`);
     }
   }
+  if (contract.version === 2) validatePriorityDecisions(contract, errors);
+}
+
+function validateProspects(contract, errors) {
+  if (!Array.isArray(contract.prospects)) {
+    errors.push('prospects must be an array');
+    return;
+  }
+  if (!nonNegativeInteger(contract.prospectCount) || contract.prospectCount !== contract.prospects.length) {
+    errors.push('prospectCount must equal prospects length');
+  }
+  const seen = new Set();
+  contract.prospects.forEach((prospect, index) => {
+    const label = `prospects[${index}]`;
+    if (!prospect || typeof prospect !== 'object' || Array.isArray(prospect)) {
+      errors.push(`${label} must be an object`);
+      return;
+    }
+    if (!present(prospect.domain)) errors.push(`${label} domain is required`);
+    if (!PROSPECT_MECHANISMS.has(prospect.mechanism)) errors.push(`${label} mechanism is invalid`);
+    if (!present(prospect.destination)) errors.push(`${label} destination is required`);
+    if (!Array.isArray(prospect.relevanceEvidence)
+      || prospect.relevanceEvidence.length === 0
+      || !prospect.relevanceEvidence.every(present)) {
+      errors.push(`${label} relevanceEvidence is required`);
+    }
+    if (!present(prospect.dedupeKey)) errors.push(`${label} dedupeKey is required`);
+    if (seen.has(prospect.dedupeKey)) errors.push(`${label} dedupeKey must be unique`);
+    seen.add(prospect.dedupeKey);
+    if (!present(prospect.ownerPrerequisite)) errors.push(`${label} ownerPrerequisite is required`);
+    if (!present(prospect.nextAction)) errors.push(`${label} nextAction is required`);
+    if (!LINK_ATTRIBUTE_EVIDENCE.has(prospect.linkAttributeEvidence)) {
+      errors.push(`${label} linkAttributeEvidence must be verified or unknown`);
+    }
+    if (!PROSPECT_STATUSES.has(prospect.status)) errors.push(`${label} status is invalid`);
+    if (prospect.status === 'rejected' && !present(prospect.rejectionReason)) {
+      errors.push(`${label} rejected status requires rejectionReason`);
+    }
+    if (prospect.status === 'live') {
+      if (prospect.linkAttributeEvidence !== 'verified') {
+        errors.push(`${label} live status requires verified linkAttributeEvidence`);
+      }
+      try {
+        new URL(prospect.observedUrl);
+      } catch {
+        errors.push(`${label} live status requires an absolute observedUrl`);
+      }
+    }
+  });
 }
 
 function validateAuthority(contract, errors) {
@@ -181,6 +332,7 @@ function validateAuthority(contract, errors) {
   if (contract.responseValidation?.explicitZeroShape !== true) {
     errors.push('responseValidation explicitZeroShape must be true');
   }
+  if (contract.version === 2) validateProspects(contract, errors);
 }
 
 export function validateEvidenceContract(contract) {
@@ -200,7 +352,7 @@ export function validateEvidenceTracker(tracker) {
   if (!Array.isArray(contracts)) return ['tracker.evidenceContracts must be an array'];
 
   const seen = new Set();
-  return contracts.flatMap((contract, index) => {
+  const errors = contracts.flatMap((contract, index) => {
     const errors = validateEvidenceContract(contract).map(
       (error) => `evidenceContracts[${index}]: ${error}`,
     );
@@ -209,6 +361,10 @@ export function validateEvidenceTracker(tracker) {
     seen.add(key);
     return errors;
   });
+  if (contracts.length > 0 && contracts.at(-1)?.version !== 2) {
+    errors.push(`evidenceContracts[${contracts.length - 1}]: latest contract version must be 2`);
+  }
+  return errors;
 }
 
 if (process.argv[1]?.endsWith('validate-evidence-contract.mjs')) {

@@ -87,6 +87,7 @@ function freshTracker() {
     cleanupRequired: [],
     forwardMotionContracts: [],
     evidenceContracts: [],
+    remediationContracts: [],
     legacy: { migratedFrom: null, migratedAt: null, completedRuns: [] },
   };
 }

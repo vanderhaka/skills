@@ -11,6 +11,8 @@ export const LANES = [
 ];
 const ACTION_OUTCOMES = new Set(['shipped', 'drafted', 'repaired']);
 const OUTCOMES = new Set([...ACTION_OUTCOMES, 'no-op']);
+const CONTRACT_VERSIONS = new Set([1, 2]);
+const MUTATION_CLASSES = new Set(['repository-write', 'draft', 'external-write']);
 const BROAD_LOCAL_BLOCKERS = new Set(['local', 'localseo']);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
@@ -51,18 +53,26 @@ const validateEvidence = (value, label) => {
   });
 };
 
-const isOwnerGatedAction = (type) => {
-  const value = compact(type);
-  if (value.includes('draft')) return false;
-  return value.includes('indexnow')
-    || value.includes('requestindexing')
-    || value.includes('indexingrequest')
-    || (value.includes('sitemap') && (value.includes('submit') || value.includes('submission')))
-    || (value.includes('directory') && (value.includes('submit') || value.includes('submission')))
-    || (value.includes('profile') && (value.includes('submit') || value.includes('submission')))
-    || (value.includes('outreach') && (value.includes('send') || value.includes('sent')))
-    || (value.includes('disavow') && (value.includes('upload') || value.includes('submit')));
-};
+const TERMINAL_EXTERNAL_STATE = /\b(?:sent|submitted|published|live)\b/i;
+const EXTERNAL_MUTATION_CONTEXT = /\b(?:account|backlink|citation|directory|disavow|editor|email|external|form|indexnow|listing|outreach|partner\s+site|pitch|profile|provider|publisher|search\s+console|sitemap|third[- ]party)\b/i;
+
+const actionEvidenceResults = (action) => (Array.isArray(action?.evidence)
+  ? action.evidence.map((entry) => (entry && typeof entry === 'object' ? entry.result : '')).filter(present)
+  : []);
+const actionProofClaims = (action) => (Array.isArray(action?.proof) ? action.proof.filter(present) : []);
+const actionResultClaims = (action) => [...actionEvidenceResults(action), ...actionProofClaims(action)];
+
+const claimsTerminalExternalState = (action) =>
+  actionEvidenceResults(action).some((claim) => TERMINAL_EXTERNAL_STATE.test(claim))
+  || actionProofClaims(action).some((claim) =>
+    /\b(?:sent|submitted|published)\b/i.test(claim)
+    || (/\blive\b/i.test(claim) && EXTERNAL_MUTATION_CONTEXT.test(claim))
+  );
+
+const claimsExternalMutation = (action) => actionResultClaims(action).some((claim) =>
+  TERMINAL_EXTERNAL_STATE.test(claim)
+  && (EXTERNAL_MUTATION_CONTEXT.test(claim) || /\b(?:sent|submitted)\b/i.test(claim))
+);
 
 const hasActionTimeOwnerApproval = (evidence, contractDate) => Array.isArray(evidence)
   && evidence.some((entry) => entry
@@ -81,7 +91,7 @@ export function validateForwardMotionContract(contract) {
   if (!contract || typeof contract !== 'object' || Array.isArray(contract)) {
     return ['contract must be an object'];
   }
-  if (contract.version !== 1) errors.push('version must be 1');
+  if (!CONTRACT_VERSIONS.has(contract.version)) errors.push('version must be 1 or 2');
   if (!present(contract.runId)) errors.push('runId is required');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(contract.date || '')) errors.push('date must be YYYY-MM-DD');
   if (!OUTCOMES.has(contract.outcome)) errors.push('outcome must be shipped, drafted, repaired, or no-op');
@@ -121,6 +131,9 @@ export function validateForwardMotionContract(contract) {
     } else {
       if (!LANES.includes(action.lane)) errors.push('meaningfulAction lane is invalid');
       if (!present(action.type)) errors.push('meaningfulAction type is required');
+      if (contract.version === 2 && !MUTATION_CLASSES.has(action.mutationClass)) {
+        errors.push('meaningfulAction mutationClass must be repository-write, draft, or external-write');
+      }
       if (!present(action.target)) errors.push('meaningfulAction target is required');
       if (!present(action.expectedEffect)) errors.push('meaningfulAction expectedEffect is required');
       errors.push(...validateEvidence(action.evidence, 'meaningfulAction evidence'));
@@ -128,8 +141,17 @@ export function validateForwardMotionContract(contract) {
       if (LANES.includes(action.lane) && contract.lanes?.[action.lane]?.status !== 'completed') {
         errors.push('meaningfulAction lane must be completed');
       }
-      if (isOwnerGatedAction(action.type) && !hasActionTimeOwnerApproval(action.evidence, contract.date)) {
-        errors.push(`${action.type} requires explicit action-time owner approval evidence`);
+      if (contract.version === 2 && action.mutationClass === 'external-write'
+        && !hasActionTimeOwnerApproval(action.evidence, contract.date)) {
+        errors.push('external-write requires explicit action-time owner approval evidence');
+      }
+      if (contract.version === 2 && action.mutationClass === 'draft'
+        && claimsTerminalExternalState(action)) {
+        errors.push('draft must not claim an external action was sent, submitted, published, or live');
+      }
+      if (contract.version === 2 && action.mutationClass === 'repository-write'
+        && claimsExternalMutation(action)) {
+        errors.push('repository-write must not claim an external mutation');
       }
     }
   }
@@ -148,9 +170,13 @@ export function validateForwardMotionContract(contract) {
 export function validateTracker(tracker) {
   const contracts = tracker?.forwardMotionContracts;
   if (!Array.isArray(contracts)) return ['tracker.forwardMotionContracts must be an array'];
-  return contracts.flatMap((contract, index) =>
+  const errors = contracts.flatMap((contract, index) =>
     validateForwardMotionContract(contract).map((error) => `forwardMotionContracts[${index}]: ${error}`)
   );
+  if (contracts.length > 0 && contracts.at(-1)?.version !== 2) {
+    errors.push(`forwardMotionContracts[${contracts.length - 1}]: latest contract version must be 2`);
+  }
+  return errors;
 }
 
 if (process.argv[1]?.endsWith('validate-forward-motion.mjs')) {

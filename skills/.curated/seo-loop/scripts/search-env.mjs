@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -330,12 +330,12 @@ function evaluateMode(mode, safeStatus, gscPropertyVerification) {
     : gscPropertyVerification.valid
       ? null
       : gscPropertyVerification.status
-  const requiredForMode = mode === 'ACT'
+  const requiredForMode = ['ACT', 'REMEDIATE'].includes(mode)
     ? ['gscExactProperty|volume']
     : mode === null
       ? ['serp']
       : []
-  const modeReady = mode === 'ACT'
+  const modeReady = ['ACT', 'REMEDIATE'].includes(mode)
     ? exactGscAvailable || volumeAvailable
     : mode === null
       ? serpAvailable
@@ -371,8 +371,7 @@ function evaluateMode(mode, safeStatus, gscPropertyVerification) {
 function printUsage() {
   console.error('Usage:')
   console.error('  node search-env.mjs --ensure')
-  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|OFFPAGE|STRATEGY] [--site-url URL] [--tracker PATH] [--gsc-proof PATH] [--as-of ISO_TIMESTAMP]')
-  console.error('  node search-env.mjs -- <command> [args...]')
+  console.error('  node search-env.mjs --check [--mode MEASURE|ACT|REMEDIATE|OFFPAGE|STRATEGY] [--site-url URL] [--tracker PATH] [--gsc-proof PATH] [--as-of ISO_TIMESTAMP]')
 }
 
 const args = process.argv.slice(2)
@@ -382,7 +381,7 @@ if (args.length === 0 || args[0] === '--check') {
   const safeStatus = printableStatus(status)
   const modeIndex = args.indexOf('--mode')
   const mode = modeIndex >= 0 ? String(args[modeIndex + 1] || '').toUpperCase() : null
-  if (modeIndex >= 0 && !['MEASURE', 'ACT', 'OFFPAGE', 'STRATEGY'].includes(mode)) {
+  if (modeIndex >= 0 && !['MEASURE', 'ACT', 'REMEDIATE', 'OFFPAGE', 'STRATEGY'].includes(mode)) {
     printUsage()
     process.exit(64)
   }
@@ -416,27 +415,6 @@ if (args[0] === '--ensure') {
   const status = ensureSharedSearchEnv()
   console.log(JSON.stringify(status, null, 2))
   process.exit(status.setupComplete ? 0 : 2)
-}
-
-if (args[0] === '--' && args.length >= 2) {
-  const status = getSearchEnvStatus()
-  if (!status.loaded.SERPAPI_KEY) {
-    console.error('SERPAPI_KEY is not available. Run search-env.mjs --ensure first.')
-    process.exit(2)
-  }
-
-  const child = spawnSync(args[1], args.slice(2), {
-    cwd: process.cwd(),
-    env: { ...process.env, ...status.env },
-    stdio: 'inherit',
-  })
-
-  if (child.error) {
-    console.error(child.error.message)
-    process.exit(1)
-  }
-
-  process.exit(child.status ?? 1)
 }
 
 printUsage()

@@ -47,10 +47,11 @@ against it) and it is left in place untouched.
   ],
 
   "opportunityBoard": [
-    { "id": "", "url": "", "query": "", "diagnosis": "ctr|position|index|intent|authority",
+    { "id": "", "url": "", "query": "", "diagnosis": "ctr|position|index|intent|cannibalization|authority",
       "evidence": { "impressions28d": 0, "clicks28d": 0, "avgPos": 0, "volume": null,
                     "volumeSource": "" },
-      "allowedFixTypes": [], "score": 0, "addedBy": "measure-YYYY-MM-DD", "notes": "" }
+      "allowedFixTypes": [], "indexEvidenceRunId": null,
+      "queryOwnership": null, "score": 0, "addedBy": "measure-YYYY-MM-DD", "notes": "" }
   ],
 
   "outcomes": [
@@ -97,7 +98,13 @@ against it) and it is left in place untouched.
 
   "offpageQueue": [
     { "id": "", "type": "citation|outreach|asset|mention|gbp", "target": "",
-      "status": "queued|drafted|awaiting-owner|approved|done|rejected",
+      "destination": "https://www.example.com/service", "mechanism": "eligible-directory",
+      "dedupeKey": "example.com|eligible-directory|/service",
+      "ownerPrerequisite": "Approve public business details and submission",
+      "nextAction": "Review the prepared submission",
+      "linkAttributeEvidence": "unknown|verified",
+      "status": "queued|drafted|awaiting-owner|approved|submitted|live|rejected",
+      "observedUrl": null,
       "artifact": "docs/seo-loop/offpage/....md", "notes": "" }
   ],
 
@@ -108,6 +115,7 @@ against it) and it is left in place untouched.
   "cleanupRequired": [],
   "forwardMotionContracts": [], // one validated contract per ACT run
   "evidenceContracts": [],      // validated indexing/authority snapshots when those branches run
+  "remediationContracts": [],   // explicit existing-content batches, max 30 routes
 
   "legacy": { "migratedFrom": "docs/seo-growth-loop-tracker.json", "migratedAt": "",
               "completedRuns": [] }
@@ -121,6 +129,9 @@ Rules:
   URL Inspection or backlink/referring-domain evidence, validate it with
   `scripts/validate-evidence-contract.mjs` before closeout. An empty array is valid when neither
   branch ran.
+- Cannibalization and index board items pass `scripts/validate-opportunity-contract.mjs`.
+- `remediationContracts` passes `scripts/validate-remediation-contract.mjs`. REMEDIATE writes
+  only explicitly authorized existing-page batches and their route cooldowns.
 - `searchConsoleProperty` is the expected property derived from `siteUrl`. It does not prove API
   access. `gscVerified` becomes usable only when `providerEvidence.gsc` records the same expected
   and verified property, a valid timestamp, `result: "success"`, and a non-negative row count.
@@ -136,7 +147,8 @@ Rules:
   ACT response and next MEASURE/outcome ledger carry the actual values; do not create a
   post-deploy commit solely to replace placeholders.
 - Only MEASURE writes `trajectory`, `outcomes`, `tacticStats` rollups, `opportunityBoard`,
-  `providerHealth`, `localPack`. Only ACT writes claims/runs/cooldowns. Only STRATEGY (or
+  `providerHealth`, `localPack`. ACT writes one claim/run/cooldown; REMEDIATE writes one
+  remediation contract plus its route cooldowns. Only STRATEGY (or
   the owner) writes `pauseActEdits` and prune proposals. OFFPAGE writes `offpageQueue`.
 - Keep the ledger (`docs/seo-loop/ledger.html`) newest-first, one entry per recorded run,
   linking the tracker runId. Do not add duplicate entries for an unchanged lane-specific

@@ -41,7 +41,8 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
 - `safe-feature-slice` — plan and execute risky or narrow feature slices safely, including `plan-only` mode for a planning-only dependency-ordered slice plan.
-- `seo-loop` — run evidence-gated MEASURE, ACT, OFFPAGE, or STRATEGY SEO work.
+- `seo-loop` — run evidence-gated MEASURE, ACT, REMEDIATE, OFFPAGE, or STRATEGY SEO work.
+- `seo-offpage-execute` — explicitly execute one owner-approved queued external SEO action.
 - `skill-repo-maintainer` — create, validate, scrub, and publish public-safe skill folders.
 - `skill-rev` — review skill repo changes and push/pull/sync installed skills with the repo.
 - `sonnet-handoff` — coordinate an explicitly requested Claude/Sonnet coding handoff when that runtime is available.

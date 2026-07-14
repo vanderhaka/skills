@@ -1,6 +1,6 @@
 ---
 name: seo-loop
-description: "Project-agnostic SEO growth loop v2 with four run modes: MEASURE (weekly GSC trajectory, attribution of past changes, opportunity board), ACT (daily, at most one gated on-page change with commit/deploy/live proof), OFFPAGE (citations, directories, linkable-asset and outreach drafts — drafts only), and STRATEGY (monthly pace-to-goal verdict, prune/consolidate proposals, escalation). Use when an automation or user invokes $seo-loop in any mode, asks for the SEO loop v2, evidence-backed organic click growth, SEO attribution/outcomes, an SEO opportunity board, or migration from the v1 seo-growth-loop."
+description: "Evidence-gated SEO growth loop with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY branches. Use for comparable GSC measurement, one-change daily SEO, explicitly authorized batches of existing-page repairs, backlink/indexing evidence, draft-only authority work, monthly strategy, or migration from seo-growth-loop v1."
 ---
 
 # SEO Loop v2
@@ -30,7 +30,7 @@ Design principles (from the v1 post-mortems in `references/lessons.md`):
    blocks evidence-backed local or national website work, including local service/location
    pages, local copy and keywords, local schema, local internal links, or local citations
    that do not require a verified provider profile.
-8. One implementation commit, one deploy per ACT run. Bookkeeping never redeploys.
+8. One implementation commit, one deploy per ACT or REMEDIATE run. Bookkeeping never redeploys.
 9. Every report states pace-to-goal. Flat trajectory eventually forces owner escalation.
 10. Owner-action blockers are lane-specific holding states. Keep the affected lane on hold,
     avoid repeated tracker-only churn, and continue eligible SEO work in every unaffected lane.
@@ -65,6 +65,7 @@ mode you are running, and `references/gates.md` before any ACT run.
 |---|---|---|---|---|
 | MEASURE | weekly | no | no | trajectory, attribution, opportunity board, provider health |
 | ACT | daily | at most one change | one | ship one meaningful eligible action using the forward-motion ladder |
+| REMEDIATE | explicit owner request | existing pages only, max 30 | one | repair an evidence-ranked batch of current content without creating pages |
 | OFFPAGE | 2–3×/week | no app source | no | citation/directory/outreach/asset DRAFTS for owner approval |
 | STRATEGY | monthly | no | no | pace verdict, prune plan, tactic review, escalation |
 
@@ -76,10 +77,11 @@ mode you are running, and `references/gates.md` before any ACT run.
    `~/.codex/lessons.md` when present, and the project memory files named in the prompt.
 3. Run the shared search-env check (never print secrets):
    ```bash
-   node "$HOME/.codex/skills/seo-loop/scripts/search-env.mjs" --check --mode "<MEASURE|ACT|OFFPAGE|STRATEGY>"
+   node "$HOME/.codex/skills/seo-loop/scripts/search-env.mjs" --check --mode "<MEASURE|ACT|REMEDIATE|OFFPAGE|STRATEGY>"
    ```
    The JSON reports `gsc`, `volume`, and `serp` independently. ACT is ready when exact-property
-   GSC proof or verified volume capability exists; MEASURE, OFFPAGE, and STRATEGY remain
+   GSC proof or verified volume capability exists; ACT and REMEDIATE share this demand gate;
+   MEASURE, OFFPAGE, and STRATEGY remain
    runnable with lane-local holds. SERP shape is optional. Treat missing capabilities as holds
    only for work that needs them; never infer one capability from a different provider.
 4. Bootstrap/migrate the v2 tracker (idempotent; migrates a v1 tracker if found):
@@ -107,6 +109,10 @@ mode you are running, and `references/gates.md` before any ACT run.
    truth for state taxonomy, snapshot reliability, provider-envelope validation, mutation
    boundaries, and the completion criteria for those branches. Validate any recorded evidence
    contracts before closeout.
+8. Before any build or provider-linked verification command, pass
+   `scripts/validate-safe-execution.mjs`. Never inspect real env files with `cat`, `sed`,
+   `rg`, or `grep`; never run verification with provider-mutation credentials loaded; and
+   verify the exact linked hosting project when one exists.
 
 ## Bootstrap contract
 
@@ -138,7 +144,7 @@ off-page candidate.
 ## Universal rules
 
 - Exact-stage only intended files; inspect the staged diff for unrelated changes and secrets.
-- Conventional Commits. ACT: one implementation commit total. That commit includes the code,
+- Conventional Commits. ACT and REMEDIATE: one implementation commit total. That commit includes the code,
   claim closeout, route cooldown, and ledger/tracker entry with explicit
   `pending-final-response` placeholders for values that cannot be known until after push
   (commit SHA, production deployment, live proof, and any approved submission result). Push,
@@ -146,7 +152,8 @@ off-page candidate.
   indexing, directory/profile submissions, outreach sends, and disavow require explicit
   action-time owner approval; otherwise record `awaiting-owner`. Report final values in the
   final response and next MEASURE/outcome ledger. Do not create a
-  post-deploy closeout commit and do not redeploy bookkeeping.
+  post-deploy closeout commit and do not redeploy bookkeeping. Validate the read-only closeout
+  receipt with `scripts/validate-act-closeout.mjs` after live proof.
 - Every mode commits AND pushes its tracker/ledger/draft changes to the target branch before
   finishing — the run environment is ephemeral and unpushed work is lost. If GBP hold or
   another owner-action hold creates no tracker/ledger/draft change, finish with no commit
@@ -156,9 +163,11 @@ off-page candidate.
   (a maintenance board item seeded by MEASURE step 0), docs pushes may trigger builds and
   that is acceptable — never add extra commits or hold back pushes to avoid it.
 - Never fabricate provider data. Record numeric `serpApiSearches` per run; explain zero.
-- Do not print secrets, raw env values, private provider payloads, or customer data.
+- Do not print secrets, raw env values, private provider payloads, or customer data. Use only
+  the redacted `search-env.mjs --check` interface; it never runs arbitrary child commands.
 - Do not touch billing, auth, payments, admin flows, customer records, live DB state, or
-  external provider settings. OFFPAGE never sends anything externally — drafts only.
+  external provider settings. OFFPAGE never sends anything externally — drafts only. Approved
+  external submissions and outreach run only through the explicit `$seo-offpage-execute` skill.
 - Scaled-content bans: no fake reviews, copied content, fake schema, doorway pages, cloaking,
   link spam, impersonation, misleading competitor claims, or thin templated pages. Comparison
   pages must state real sourced facts about every compared product (see gates.md, Gate 9).
