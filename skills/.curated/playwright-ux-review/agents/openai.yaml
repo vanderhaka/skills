@@ -1,0 +1,4 @@
+interface:
+  display_name: "Playwright UX Review"
+  short_description: "Route- and flow-complete UI/UX/E2E audit with durable evidence"
+  default_prompt: "Use $playwright-ux-review to test every route and critical user flow on desktop and mobile, prove outcomes and recovery, and save an orchestrator-ready UI/UX/E2E report with developer-ready fixes."

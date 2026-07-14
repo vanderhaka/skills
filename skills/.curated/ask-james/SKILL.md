@@ -35,6 +35,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `handoff` — write or resume concise next-session project handoffs.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
+- `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
 - `progress` — discover and deliver one approved production-ready improvement through a fixed worktree, graph, QA, and demo protocol.
 - `prototype` — build disposable UI or logic experiments before real implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
@@ -87,6 +88,8 @@ Use `dashboard-ui-ux` when the ask is dashboard, admin-panel, or analytics UI de
 ### Issues, Reviews, And Bugs
 
 Use `issue-fix-strategy` when the user has a messy issue list, review findings, UX complaints, logs, screenshots, failing tests, or tool diagnostics and wants plain-English priority, fix order, proof, and routing.
+
+Use `playwright-ux-review` when the user wants a route- and flow-complete browser audit with desktop/mobile evidence, recovery and persistence checks, and durable `UX-E2E-*` findings.
 
 Use `code-review` when the user asks for review, audit, merge readiness, harsh maintainability critique, branch/diff review, or implementation-plan review.
 

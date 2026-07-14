@@ -1,6 +1,6 @@
 ---
 name: issue-fix-strategy
-description: Chat-only executive triage for any set of issues, review findings, UX complaints, screenshots, logs, failing tests, tool diagnostics, or messy context. Use when the user wants plain-English judgement on what each issue is, why it matters, how to fix it, priority, proof needed, and the next suggested workflow step before implementation. Routes broad work to feature-orchestrator's graph-plan stage, narrow risky fixes to safe-feature-slice, and decision-blocked work to feature-orchestrator's intake-grill stage without creating plan artifacts.
+description: Chat-only executive triage for any set of issues, review findings, UI/UX/E2E audit reports, screenshots, logs, failing tests, tool diagnostics, or messy context. Use when the user wants plain-English judgement on what each issue is, why it matters, how to fix it, priority, proof needed, and the next suggested workflow step before implementation. Preserves audit evidence, stable finding IDs, coverage gaps, and E2E regression contracts into feature-orchestrator's graph-plan stage without creating plan artifacts.
 ---
 
 # Issue Fix Strategy
@@ -26,6 +26,7 @@ Accept any source that may contain issues:
 - failing tests
 - tool diagnostics
 - audit reports
+- full UI/UX/E2E reports with route, flow, state, role, or browser coverage ledgers
 - customer/user complaints
 - mixed, incomplete, or messy context
 
@@ -70,13 +71,15 @@ Priority must include a reason. Do not rank by vibes.
 2. Merge duplicates.
 3. Split bundled findings that require different fixes, owners, risks, or verification.
 4. Separate symptoms from likely root causes.
-5. Drop or downgrade findings that are weak, stale, unverifiable, or only tool noise.
-6. Assign each surviving issue a stable ID (`I1`, `I2`, ...) and use that ID everywhere the issue is referenced: priority order, waves, routing, and any handoff.
-7. Classify each issue by priority and risk surface.
-8. Recommend a fix path for each issue.
-9. Identify previous intended behaviours that must not regress.
-10. Identify proof required before implementation can be called done.
-11. Choose the next suggested workflow step.
+5. When the source is a UI/UX/E2E audit, first preserve its `UX-E2E-###` IDs, route/flow/actor context, evidence paths, coverage confidence, and regression contracts. Do not rewrite them into generic prose.
+6. Separate product defects from coverage gaps. A gap is not automatically a product defect, but it is never a pass: state its risk, the evidence needed to close it, and whether it blocks safe planning.
+7. Drop or downgrade findings that are weak, stale, unverifiable, or only tool noise. Never drop an audit finding silently; list rejected or deferred source IDs and why.
+8. Assign each surviving issue a stable ID (`I1`, `I2`, ...) and use that ID everywhere the issue is referenced: priority order, waves, routing, and any handoff. Maintain a one-to-one or clearly stated many-to-one crosswalk from every accepted source ID.
+9. Classify each issue by priority and risk surface.
+10. Recommend a fix path for each issue.
+11. Identify previous intended behaviours that must not regress.
+12. Translate each accepted E2E finding into proof required before implementation can be called done: actor, start state, action sequence, expected outcome, recovery behavior, and persisted/no-unintended-mutation postcondition.
+13. Choose the next suggested workflow step.
 
 When useful, group issues into fix waves:
 
@@ -145,6 +148,20 @@ Use this structure unless the user requests a different format:
 
 [Blunt recommendation: what matters, what is noise, what should happen next.]
 
+## E2E Audit Intake
+
+Source audit and scope: [report path/identifier, or `Not applicable`]
+
+Coverage confidence: [High/Medium/Low and reason]
+
+Untested or blocked routes, flows, roles, viewports, browsers, or states:
+[List each material gap and whether it blocks safe planning.]
+
+| Source audit ID | Strategy issue ID | Decision | Evidence / regression contract retained |
+| --- | --- | --- | --- |
+| `UX-E2E-001` | `I1` | Accepted | screenshot, failed request, reload assertion |
+| `UX-E2E-014` | — | Deferred | No safe role-limited test account; evidence gap remains |
+
 ## Priority Order
 
 1. [I1] [P0/P1/P2/P3] [Issue name] - [short reason]
@@ -159,6 +176,9 @@ Priority: [P0/P1/P2/P3]
 What the issue is:
 [Plain-English explanation.]
 
+Source evidence:
+[Source audit ID(s), exact route/flow, actor, viewport, artifact path, console/network/log evidence, and clear separation of observed facts from inference.]
+
 Why it needs fixing:
 [User, business, technical, operational, trust, data, money, auth, or maintenance impact.]
 
@@ -170,6 +190,14 @@ What must not regress:
 
 Proof required:
 [Tests, typecheck, browser smoke, migration proof, deploy proof, provider proof, manual verification, or other evidence.]
+
+E2E regression contract:
+- Start state / actor: ...
+- Action sequence: ...
+- Expected observable outcome: ...
+- Failure or recovery behavior: ...
+- Persistence or no-unintended-mutation assertion: ...
+- Best proof surface: existing/new automated E2E test, manual browser proof, boundary check, or a stated blocker.
 
 Suggested routing:
 [`feature-orchestrator` graph-plan stage, `feature-orchestrator` intake-grill stage, `safe-feature-slice`, `Implement directly`, or `Stay in discussion`, with reason.]
@@ -205,6 +233,7 @@ Also viable:
 - 10 issues or fewer: use the full per-issue template for every issue.
 - More than 10 issues: keep the full template for P0 and P1 issues only. Summarize P2 and P3 issues in one compact table — `ID | Priority + reason | Issue | Fix direction | Preserve | Proof | Routing` — and expand a P2/P3 issue to the full template only when its fix is risky, counterintuitive, or decision-blocked.
 - Compacting never deletes triage judgement or proof: every priority still needs a reason, and every compacted issue keeps its preservation target, proof requirement, routing, and stable ID.
+- When compacting a UI/UX/E2E report, retain the `UX-E2E-###` to `I#` crosswalk and E2E regression contract for every accepted item, even when its prose is condensed.
 - In `Recommended Fix Order`, omit empty waves; collapse to a single wave when sequencing adds nothing.
 
 Issue IDs are the traceability handle for the rest of the flow. When routing to `feature-orchestrator`'s graph-plan stage, every accepted issue ID must map to at least one graph node.
@@ -220,6 +249,9 @@ Issue IDs are the traceability handle for the rest of the flow. When routing to 
 - Do not treat tool output as truth when product context or source evidence contradicts it.
 - Do not let low-priority polish crowd out root causes.
 - Do not recommend implementation before naming proof and regression protection.
+- Do not treat a screenshot, click, toast, redirect, or green unit test as proof that a user journey completed. Preserve the audit's observable-outcome, recovery, and postcondition checks.
+- Do not treat untested audit surface as a clean bill of health. Surface material coverage gaps in the Executive Call and route to evidence gathering or a decision gate when they prevent safe planning.
+- Do not lose source audit IDs, evidence paths, actor/role context, or regression contracts when merging findings. Every accepted `UX-E2E-###` item must map to an `I#`; every rejected or deferred one needs a reason.
 - If prior intended behaviour is unknown, say so and lower confidence.
 
 ## Confidence
@@ -231,3 +263,7 @@ When useful, include a short confidence note:
 - `Low`: issue source is incomplete or evidence has not been verified.
 
 Confidence should reflect both the fix recommendation and behaviour-preservation confidence, not just whether the new requested path seems plausible.
+
+## Lessons And Memory Routing
+
+Do not create or append `LESSONS.md` beside this installed skill. Use the active environment's global lessons and memory system instead. Lessons are for mistakes, corrections, and reusable failure-prevention rules; memories are for durable user, project, or workflow context when the active instructions allow memory updates. Keep entries concise and redact secrets, tokens, customer data, and private details.

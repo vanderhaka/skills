@@ -6,14 +6,14 @@
 
 ## Use It When
 
-- You have review findings, UX complaints, screenshots, logs, failing tests, or tool output.
+- You have review findings, UI/UX/E2E audit reports, UX complaints, screenshots, logs, failing tests, or tool output.
 - You want to know what each issue is and why it matters.
 - You want priorities and a fix order before implementation.
 - You want the agent to make the obvious calls and ask only material clarifying questions.
 
 ## How It Works
 
-The skill normalizes the issue list, merges duplicates, separates symptoms from likely root causes, ranks each issue, recommends a fix path, names behavior that must not regress, and identifies proof needed before work is called done.
+The skill normalizes the issue list, merges duplicates, separates symptoms from likely root causes, ranks each issue, recommends a fix path, names behavior that must not regress, and identifies proof needed before work is called done. For a `playwright-ux-review` report, it preserves `UX-E2E-*` evidence, coverage gaps, and E2E regression contracts while mapping accepted items to `I#` strategy IDs.
 
 It ends by routing to the right next step.
 
@@ -25,6 +25,7 @@ It ends by routing to the right next step.
 - Fix approach.
 - Regression protection.
 - Proof required.
+- E2E audit ID to issue-ID crosswalk when applicable.
 - Next suggested step.
 
 ## Not For
