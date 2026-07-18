@@ -1,7 +1,0 @@
-interface:
-  display_name: "DeepSeek Blind Trial"
-  short_description: "Blind-score one DeepSeek coding attempt"
-  default_prompt: "Use $deepseek-blind-trial to select one meaningful bounded coding task, give DeepSeek V4-Flash one implementation attempt, and independently score the frozen result before any repair."
-
-policy:
-  allow_implicit_invocation: false

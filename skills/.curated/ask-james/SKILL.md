@@ -28,7 +28,6 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `codebase-design` — design deeper modules, cleaner interfaces, seams, adapters, and test surfaces.
 - `constructive-criticism` — maximum-effort verified critique of any work product at any scale, producing a fix-ready report and handoff prompt.
 - `dashboard-ui-ux` — build, critique, or polish dense production dashboards, admin panels, and analytics UIs.
-- `deepseek-blind-trial` — explicitly blind-score one DeepSeek V4-Flash coding attempt before any repair.
 - `fallow` — run read-only JS/TS structural analysis with Fallow.
 - `feature-orchestrator` — coordinate whole-feature delivery through a canonical dependency graph, worker waves, integration, and final proof (packages the intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages as references).
 - `grill-me` — interview a plan or design until material decisions are clear, including docs mode to keep `CONTEXT.md`/ADRs current as decisions resolve.
@@ -114,8 +113,6 @@ Use `write-goals` when the user wants a durable Codex `/goal` objective or needs
 Use `skill-repo-maintainer` when creating, editing, publishing, or public-safety-checking skills.
 
 Use `skill-rev` when reviewing skill repo changes before push, pulling skill updates onto a device, or syncing installed skills with the repo.
-
-Use `deepseek-blind-trial` only when the user explicitly invokes it or unmistakably asks for a blind DeepSeek implementation trial. Do not route ordinary implementation work into an experiment.
 
 Use `git-repo-sync` when manually or on a schedule synchronizing committed Git work between two computers while preserving uncommitted work.
 
