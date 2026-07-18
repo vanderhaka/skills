@@ -13,12 +13,13 @@
 
 ## How It Works
 
-The skill gathers current git status, uncommitted changes, the last commit, active STATUS/PLAN files, and a quick build check, then writes a fixed-structure `HANDOFF.md` (one per project, always overwritten) plus a copyable next-session prompt. It reports a suggested `.gitignore` entry when needed but never edits `.gitignore` automatically.
+The skill gathers current git status, uncommitted changes, the last commit, active STATUS/PLAN files, and a quick build check, then writes a fixed-structure `HANDOFF.md` (one per project, always overwritten) plus a copyable next-session prompt. The prompt carries forward the objective, source documents, scope, authority boundary, verification state, and final-response expectation. It reports a suggested `.gitignore` entry when needed but never edits `.gitignore` automatically.
 
 ## What You Get
 
 - Concise summary of what changed.
-- Current git and verification state.
+- Current git and verification state, including the difference between local checks, deployment status, and live proof.
+- Recorded scope, preserved behaviour, authority boundaries, and outstanding approvals.
 - Known blockers and residual risks.
 - Next actions.
 - `HANDOFF.md` written to the project root (overwritten each run).

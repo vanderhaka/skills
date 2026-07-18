@@ -9,6 +9,8 @@ description: Persist next-session continuity for an active project by gathering 
 
 Write a concise HANDOFF.md in the project root with the minimum context needed to resume work next session. Also give the user a copyable prompt and a short copyable handoff summary they can paste into a fresh chat.
 
+The next-session prompt must state the outcome, sources of truth, scope, constraints and authority, verification, and the expected final response. Keep it concise; do not add process that does not protect continuity, safety, or proof.
+
 ## Workflow
 
 1) Gather context
@@ -25,20 +27,27 @@ Write a single `HANDOFF.md` file with this exact structure:
 ```markdown
 # Handoff - {DATE}
 
-## Last task
+## Objective / last task
 {One sentence: what was being worked on}
 
-## Status
-{clean build | N errors to fix | no build check}; {clean tree | uncommitted changes}
+## Current state and evidence
+- Git: {clean tree | uncommitted changes}; {last commit or branch context}
+- Checks: {clean build | N errors to fix | no build check}
+- Runtime/deployment/live proof: {known evidence, or not checked}
 
-## Key files
+## Scope, preservation, and authority
+- Scope: {the work still in scope}
+- Preserve: {unrelated changes, contracts, or important behaviour}
+- Authority: {explicitly authorized writes, or no commit/deploy/external write authority recorded}
+
+## Sources of truth
 - {5-10 files most relevant to resuming work, with 1-line descriptions}
 
-## Next steps
-- {What to do next, derived from STATUS/PLAN files or conversation}
+## Next approved step
+- {What to do next, derived from STATUS/PLAN files or conversation; state any needed approval}
 
-## Active plans
-- {STATUS-*.md or PLAN-*.md files that are in progress, if any}
+## Active plans and blockers
+- {STATUS-*.md or PLAN-*.md files that are in progress, plus unresolved blockers if any}
 ```
 
 3) Handle uncommitted changes
@@ -49,10 +58,36 @@ If there are uncommitted changes, ask:
 - Tell the user where `HANDOFF.md` was written.
 - Include a "Next-session prompt" section with a fenced plain-text code block the user can copy directly.
 - The prompt must include the absolute project root and instruct the next session to read `HANDOFF.md` first before editing.
-- Keep the prompt concise and standalone. Use this shape:
+- Keep the prompt concise and standalone. Populate every section from `HANDOFF.md`; label unknown state rather than inventing it. Use this shape:
 
 ```text
-Continue work in {ABSOLUTE_PROJECT_ROOT}. Read HANDOFF.md first, inspect the current git status, preserve unrelated changes, and resume from the listed next steps. Verify the current repo state before making claims or edits.
+## Objective
+
+Continue the handoff objective: {one-sentence objective / next approved step}.
+
+## Context and sources of truth
+
+Work in `{ABSOLUTE_PROJECT_ROOT}`. Read `HANDOFF.md` first, then the listed source files and active plans. Inspect the current git status and relevant runtime surface before making claims or edits.
+
+## Scope
+
+Resume only the next approved step and the selected active plan. Do not expand into unrelated cleanup or features.
+
+## Constraints and authority
+
+Preserve unrelated changes and the behaviours/constraints recorded in `HANDOFF.md`. Treat its authority notes as a boundary, not an assumption: do not commit, push, deploy, migrate, alter production data, or mutate external systems unless the handoff or current user request explicitly authorizes it. Stop and report if the required action exceeds that authority.
+
+## Work to do
+
+Revalidate the handoff evidence against the current state. If it is stale or contradicted, report the mismatch before widening scope. Then carry out the approved next step.
+
+## Verification / definition of done
+
+Run proportionate checks for the approved work. Keep code inspection, local checks, rendered or integration checks, deployment status, and live production proof distinct.
+
+## Final response
+
+Report the outcome, evidence, changed files or decisions, remaining risks, blockers, and any missing proof.
 ```
 - Include a "Copyable handoff summary" section with a second fenced plain-text block.
 - The summary must be short, standalone, and useful even if pasted without surrounding chat context.
@@ -61,10 +96,12 @@ Continue work in {ABSOLUTE_PROJECT_ROOT}. Read HANDOFF.md first, inspect the cur
 
 ```text
 Project: {ABSOLUTE_PROJECT_ROOT}
+Objective: {one-sentence handoff objective}
 Read first: HANDOFF.md
 Docs/plans: {repo-relative docs/plans/status paths, comma-separated}
-State: {one sentence current state}
-Next: {one sentence next action}
+Scope/authority: {one sentence boundaries and approvals}
+State/evidence: {one sentence current state and strongest verification}
+Next: {one sentence approved next action}
 ```
 
 ## Rules
@@ -74,6 +111,7 @@ Next: {one sentence next action}
 - Keep the file under 30 lines; brevity is the point.
 - Only list files relevant to resuming, not every file touched.
 - One HANDOFF.md per project; always overwritten.
+- Record unknown authority, missing verification, and blocked proof explicitly; do not infer permission or claim production proof from a local check.
 - Do not edit `.gitignore` automatically. If repository conventions indicate `HANDOFF.md` should remain local and it is not ignored, report the exact suggested ignore entry for the user to approve.
 - Never assume project type; detect from config files.
 - Always include both the copyable next-session prompt and the copyable handoff summary in the final response; do not only say `HANDOFF.md continue`.
