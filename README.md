@@ -67,6 +67,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `code-review` — harsh unified code review workflow for PRs, diffs, changed files, or plans, including `one` mode for a single high-impact finding and `strict` mode for thermo-nuclear maintainability scrutiny.
 - `constructive-criticism` — maximum-effort verified critique of any work at any scale, producing a fix-ready report with an execution contract and a paste-ready handoff prompt.
 - `dashboard-ui-ux` — dense SaaS dashboard design and critique guidance with collapsible sidebars, card contrast, table tooling, chart interactions, and browser proof.
+- `deepseek-blind-trial` — explicitly run and independently score one blind DeepSeek V4-Flash coding attempt before any repair.
 - `fallow` — run read-only Fallow structural analysis for JS/TS reviews and report required evidence.
 - `feature-orchestrator` — end-to-end feature delivery orchestration through one canonical dependency graph and progress file, with intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages packaged as references.
 - `grill-me` — interview the user about a plan or design until reaching shared understanding, with a docs mode that keeps `CONTEXT.md`, ADRs, and feature decision docs current as decisions resolve.
