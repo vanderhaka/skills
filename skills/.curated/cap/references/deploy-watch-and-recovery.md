@@ -1,15 +1,15 @@
 # Deploy Watch and Recovery
 
-Use this reference for `cap release`, `cap watch`, or a plain `cap` that escalates because release proof is required.
+Use this reference after a push in plain, `only`, `cleanup`, or `release` mode, and for an explicit `watch` target. Skip it for an explicit no-push/local-only run.
 
-Mode gate: `cap watch` is observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. The recovery loop below runs only in `cap release` or another pushing mode whose current request explicitly authorizes repair commits and push.
+Mode gate: `cap watch` and release-sensitive plain, `only`, or `cleanup` runs are observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. A pushing mode does not gain recovery authority merely because it loaded this reference. The recovery loop below runs only in `cap release` or another mode whose current request explicitly authorizes deployment-recovery commits and push.
 
 ## When to Watch
 
 Run the full deployment watch when:
 
 - the user asks for `cap release`, deploy, production proof, or live verification
-- the change touches deployment config, env vars, public runtime behavior, auth redirects, payments, webhooks, cron, migrations, or other release-sensitive surfaces
+- the change touches deployment config, production env handling, public runtime behavior, auth redirects, payments, webhooks, cron, migrations, or other release-sensitive surfaces
 - repo memory or local continuity says a deploy watch is expected for this project
 - the latest linked deployment reports `Error` or `Canceled`
 
@@ -17,18 +17,19 @@ For plain `cap` on low-risk changes, a short post-push deployment status check i
 
 ## Vercel Status Check
 
-Skip silently if `vercel` is unavailable or the repo is not linked.
+If `vercel` is unavailable or the repo is not linked, record deployment observation as skipped with that reason.
 
-- Check the latest deployment with plain `vercel ls`; this installed CLI rejects `--limit`.
-- Treat the first deployment row as the newest deployment, or use the URL printed first after the table.
-- If the latest deployment is already `Ready`, `Error`, or `Canceled`, report it inline.
+- Check deployments with plain `vercel ls`; this installed CLI rejects `--limit`.
+- Prefer an explicitly named deployment URL/identifier in `watch` mode. Otherwise identify the deployment produced by the pushed commit and target branch. Use `vercel inspect` or provider metadata to confirm the association; do not assume the first row belongs to this run when concurrent deployments are possible.
+- If the pushed commit cannot be associated with a deployment, report deployment proof as blocked/unproven instead of watching an arbitrary latest row.
+- If the associated deployment is already `Ready`, `Error`, or `Canceled`, report it inline.
 - For a full watch, continue polling every 60 seconds until terminal status.
 
 ## Full Vercel Deployment Watch
 
 - Stop the watch when deployment reaches `Ready`, `Error`, or `Canceled`.
-- Treat `Ready` as success.
-- In a mutation-authorized mode, treat `Error` or `Canceled` as the start of bounded recovery. In `cap watch`, report and stop.
+- Treat `Ready` as deployment success only. It does not by itself prove the original live behavior, provider integration, migration effect, or external account state.
+- In a recovery-authorized mode, treat `Error` or `Canceled` as the start of bounded recovery. In any observation-only mode, report and stop.
 - If the watch cannot run in the background in the current environment, keep it in the foreground until terminal status or the user asks to stop.
 - If the watch runs unusually long, continue reporting state rather than silently stopping.
 
@@ -48,7 +49,7 @@ Classify the failure:
 - config or routing issue
 - external or authorization blocker
 
-If the cause is local and deterministic, fix it automatically.
+If the cause is local and deterministic, fix it automatically only in a recovery-authorized mode. Do not mutate hosted env vars, project settings, databases, payment/provider state, or other external systems without the authority required for that exact action.
 
 Before the next recovery commit, re-run the narrowest relevant local verification:
 
@@ -63,11 +64,11 @@ Then:
 - Push it.
 - Restart the 60-second deployment watch.
 
-Continue diagnose -> fix -> verify -> commit -> push -> watch until deployment reaches `Ready`.
+Continue diagnose -> fix -> verify -> commit -> push -> watch until the associated deployment reaches `Ready`.
 
 Stop after 3 follow-up recovery commits in one cap run, or earlier if the same failure signature repeats after a fix.
 
-When the recovery cap is reached, report the latest deployment identifier or URL, repeated failure evidence, and files changed during recovery.
+When the recovery cap is reached, report the associated deployment identifier or URL, repeated failure evidence, and files changed during recovery.
 
 ## Hard Blockers
 
@@ -80,6 +81,6 @@ Stop recovery for:
 - destructive schema or data migrations
 - repeated nondeterministic failures where root cause is not knowable from repo and logs
 
-When blocked, report the exact blocker, latest deployment identifier or URL, and log evidence.
+When blocked, report the exact blocker, associated deployment identifier or URL, and log evidence.
 
 Do not fabricate env values, disable protections, or guess at risky production changes just to force a green deploy.

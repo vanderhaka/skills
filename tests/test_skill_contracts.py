@@ -165,6 +165,36 @@ class PublicSafetyTests(unittest.TestCase):
         self.assertIsNotNone(pattern.search("api_key: abcdefghijklmnop"))
 
 
+class CapContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.cap = ROOT / "skills" / ".curated" / "cap"
+
+    def read(self, relative: str) -> str:
+        return (self.cap / relative).read_text(encoding="utf-8")
+
+    def test_plain_cap_loads_deploy_reference(self):
+        skill = self.read("SKILL.md")
+        self.assertRegex(
+            skill,
+            r"\| plain \|[^\n]*\bdeploy\b",
+        )
+
+    def test_partial_staging_contract_protects_mixed_files(self):
+        preflight = self.read("references/preflight-and-scope.md")
+        commit = self.read("references/commit-and-memory.md")
+        self.assertIn("Classify each candidate file as whole-file safe or mixed-hunk", preflight)
+        self.assertIn("git apply --cached --check", commit)
+        self.assertIn("Do not use zero-context patches", commit)
+        self.assertIn("unrelated staged content", commit)
+
+    def test_plain_release_watch_does_not_grant_recovery_authority(self):
+        deploy = self.read("references/deploy-watch-and-recovery.md")
+        self.assertIn("release-sensitive plain, `only`, or `cleanup` runs are observation-only", deploy)
+        self.assertIn("does not gain recovery authority", deploy)
+        self.assertIn("pushed commit and target branch", deploy)
+
+
 class SeoProviderTests(unittest.TestCase):
     def run_check(self, mode: str, extra_env: dict[str, str] | None = None):
         with tempfile.TemporaryDirectory() as temp:

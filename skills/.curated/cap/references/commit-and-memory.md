@@ -2,13 +2,34 @@
 
 Use this reference only for modes that permit mutation.
 
+## Contents
+
+- [Stage and Review](#stage-and-review)
+- [Commit Message](#commit-message)
+- [Post-Commit Memory Review](#post-commit-memory-review)
+- [Continuity Review](#continuity-review)
+- [Legacy Local Cap Lessons](#legacy-local-cap-lessons)
+
 ## Stage and Review
 
-Before committing, inspect what will actually be included:
+Treat the index as user-owned state. If it already contains unrelated staged content, do not unstage it, rewrite it, or let it enter the cap commit; stop and report the exact staged conflict.
+
+Stage exact content:
+
+- Use `git add -- <path>...` only for files whose every changed hunk is intended.
+- For a mixed file, build a contextual patch containing only intended hunks, validate it with `git apply --cached --check`, then apply it with `git apply --cached`. Do not use zero-context patches.
+- Do not use `git add -p` or another interactive staging shortcut.
+- If intended hunks cannot be isolated confidently, stop with `ambiguous staging scope`.
+
+Before committing, inspect what will actually be included and what remains unstaged. Run the name-only gate first; inspect content only after every staged path belongs to the intended, non-secret candidate set:
 
 ```bash
 git diff --cached --name-only
 git diff --cached --stat
+git diff --cached --check
+git diff --cached -- <candidate-path>...
+git diff -- <candidate-path>...
+git status --short
 ```
 
 Review the staged diff for:
@@ -16,9 +37,11 @@ Review the staged diff for:
 - secrets or credentials
 - accidental generated artifacts
 - unrelated files
+- unrelated hunks inside intended files
 - lockfile churn that was not actually needed
+- pre-existing staged content not owned by this run
 
-If anything looks wrong, fix the staging set before committing.
+The staged diff must equal the intended commit, while the unstaged diff must still contain every excluded hunk. If anything looks wrong, stop rather than clearing or rewriting user-owned staged state.
 
 ## Commit Message
 
@@ -49,7 +72,7 @@ Then commit immediately. Do not ask for confirmation unless the staging scope is
 
 ## Post-Commit Memory Review
 
-After each successful commit in the cap flow, run the helper when it exists:
+After each successful commit in the cap flow, run the helper when it exists and is read-only:
 
 ```bash
 if [ -f "$HOME/.codex/scripts/post_commit_memory_review.py" ]; then
@@ -57,7 +80,7 @@ if [ -f "$HOME/.codex/scripts/post_commit_memory_review.py" ]; then
 fi
 ```
 
-Use the output as a checklist right after commit succeeds. If the helper is unavailable, apply the checklist manually:
+Use the output as a checklist right after commit succeeds. Never allow the helper to write memory when active instructions do not authorize it. If the helper is unavailable, apply the checklist manually:
 
 - Update `~/.codex/lessons.md` only if the work uncovered a correction, avoidable miss, or reusable failure pattern.
 - Update the appropriate file under `~/.codex/memories/` only when the active system/user instructions permit memory writes and the work uncovered durable preference, project decision, operational detail, or reusable reference.

@@ -21,4 +21,4 @@ Examples of reusable patterns from prior cap runs:
 - Avoid reading `.vercel/.env*` or `.env*`; inspect `.vercel/project.json`, env-name listings, or redacted key-presence scripts.
 - For repos with Supabase migrations, check linked/local migration state and run non-destructive migrations when they are part of the intended slice.
 - For Electron or Playwright-heavy repos, avoid broad test commands that spawn excessive browser/app instances unless release proof truly requires them.
-- For Next.js builds in env-less worktrees, safe placeholder public env values may be required when the app trims public Supabase values at import time.
+- For Next.js builds in env-less worktrees, clearly fake process-local public placeholders may be used when required for compilation. Never write them to `.env*`, sync them to a provider, or treat a placeholder build as runtime/integration proof.

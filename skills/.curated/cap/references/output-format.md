@@ -8,8 +8,11 @@ Use this structure for completed or stopped cap runs.
 ### Scope
 - Mode: fast | standard | verify | dry-run | only | watch | release | cleanup
 - Files to commit: ...
+- Staging: whole-file safe | contextual partial patch | blocked
+- Pre-existing staged state: none | included by request | blocked (unrelated)
 - Excluded unrelated changes: ...
 - Verification repairs: <list or "none">
+- Release sensitivity: low | elevated: <reason>
 
 ### Fast Mode
 - Active: yes | no
@@ -47,6 +50,9 @@ Pushed to <remote>/<branch> | Skipped | Blocked: <reason>
 
 ### Deployment
 Ready | Checked only | Recovering after failure | Error (blocked) | Canceled (blocked) | Building | Skipped
+- Association: <commit/branch and deployment url/id, or "unproven">
+- Authority: observation only | bounded recovery authorized | not applicable
+- Live behavior proof: <evidence or "not requested/not proven">
 
 ### Final Workspace
 Clean | Dirty: <brief explanation>
@@ -67,6 +73,8 @@ If the flow stops early, say exactly why:
 - dry-run complete
 - verify complete
 - ambiguous staging scope
+- unrelated pre-existing staged content
+- deployment association unproven
 - explicit no-push / local-only request
 - verification failure after repair attempts
 - freshness/divergence block

@@ -2,6 +2,16 @@
 
 Run code verification and env sync checks in parallel only when their outputs and generated files are isolated.
 
+## Contents
+
+- [Parallel Safety](#parallel-safety)
+- [Fast Mode](#fast-mode)
+- [Node / JS / TS](#node--js--ts)
+- [Python](#python)
+- [Other Ecosystems](#other-ecosystems)
+- [Vercel Env Sync Check](#vercel-env-sync-check)
+- [Failure Handling](#failure-handling)
+
 ## Parallel Safety
 
 - Only parallelize checks when their outputs are isolated.
@@ -18,6 +28,7 @@ Start from the changed files and identify the smallest command that proves the i
 - For a tiny source-code change, run the most focused test, typecheck, lint, or smoke that covers the touched path.
 - Use normal cap if no focused command gives meaningful coverage.
 - Do not let fast mode hide a known red baseline. If the repo documents a required cap command for the changed surface, either run it or explicitly report why this request is a focused exception.
+- If a repair expands the run beyond a tiny bounded change, exit fast mode, disclose the expanded scope, and follow plain cap before further mutation.
 
 ## Node / JS / TS
 
@@ -42,7 +53,7 @@ Use the standard lint, test, build, migration, or smoke commands when they are c
 
 ## Vercel Env Sync Check
 
-Skip silently if the `vercel` CLI is unavailable or no project is linked.
+If the `vercel` CLI is unavailable or no project is linked, record the env check as skipped with that reason.
 
 - Extract key names from `.env.local`, ignoring blank lines and comments.
 - Never print `.env.local` values.
@@ -64,12 +75,15 @@ For auth-capable web apps, sanity-check public URL and auth redirect envs:
 
 ## Failure Handling
 
-When a required check fails, first decide whether it is safe to repair locally, even if the failure is outside the user's intended diff.
+When a required check fails, first decide whether it is safe to repair locally, even if the failure is outside the user's intended diff. Any such repair expands the candidate scope and must be disclosed and rechecked against the active mode before mutation.
 
 In `cap dry-run` and `cap verify`, do not apply repairs. Report the failures and the repair plan instead.
 
 - Keep requested changes and verification-repair changes distinct in reasoning and staging.
 - Do not stop at the first "unrelated existing file" failure if restoring green is straightforward and reviewable.
+- In `cap only`, never repair outside the named/session file set. In `fast`, leave fast mode before an out-of-scope repair.
+- Target auto-fixers to exact candidate paths. Never run a repo-wide lint/format fixer over a dirty worktree unless the writes are isolated and the expanded scope is already approved.
+- After every fixer, inspect the worktree diff and stop if it changed unexpected files or hunks.
 
 Lint or format failures:
 

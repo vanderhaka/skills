@@ -2,7 +2,7 @@
 
 ## What This Skill Does
 
-`cap` verifies intended work, repairs safe verification failures when possible, commits only the right files, and pushes safely. It is the "finish this properly" workflow.
+`cap` verifies intended work, repairs safe verification failures when possible, commits only the right files or hunks, and pushes safely. It is the "finish this properly" workflow.
 
 The skill now routes the run through the smallest mode that honestly proves the work, so tiny changes do not automatically inherit the full release/deployment watch path.
 
@@ -15,9 +15,9 @@ The skill now routes the run through the smallest mode that honestly proves the 
 
 ## How It Works
 
-The skill inspects git state, identifies the intended file set, chooses repo-appropriate checks, runs verification, fixes safe failures, stages exact paths, reviews the staged diff for secrets and scope drift, commits with a Conventional Commit message, then pushes when safe.
+The skill inspects git state, protects pre-existing staged work, identifies the intended file/hunk set, chooses repo-appropriate checks, runs verification, fixes safe failures, stages exact content, reviews staged and unstaged diffs for secrets and scope drift, commits with a Conventional Commit message, then pushes when safe.
 
-Fast mode keeps checks focused for tiny changes. Dry-run mode stops before mutating git or remote state. Release mode adds branch inventory, deployment watching, and bounded automatic deployment recovery.
+Fast mode keeps checks focused for tiny changes. Dry-run mode stops before mutating git or remote state. Release-sensitive plain cap adds observation-only deployment watching; release mode additionally grants bounded automatic deployment recovery.
 
 ## Everyday Calls
 
@@ -30,8 +30,8 @@ Fast mode keeps checks focused for tiny changes. Dry-run mode stops before mutat
 - `cap release`: full verify/commit/push/deployment-watch/recovery path.
 - `cap dry-run`: no-mutation rehearsal of what cap would do.
 - `cap verify`: checks only.
-- `cap watch`: deployment follow-through after a push.
-- `cap only`: commit only the explicit/session file set.
+- `cap watch`: observation-only deployment follow-through after a push.
+- `cap only`: restrict the commit to the explicit/session file set, then push normally unless you also say local-only or do not push.
 
 ## What You Get
 

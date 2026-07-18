@@ -2,6 +2,15 @@
 
 Use this reference only for modes that permit commit or push.
 
+## Contents
+
+- [Branch Intent Gate](#branch-intent-gate)
+- [Push Default](#push-default)
+- [Upstream Check](#upstream-check)
+- [Freshness Guard](#freshness-guard)
+- [Push Rules](#push-rules)
+- [Branch Snapshot And Cleanup](#branch-snapshot-and-cleanup)
+
 ## Branch Intent Gate
 
 Before committing in modes that permit commits, detect the current branch and the repo's default branch:
@@ -122,8 +131,8 @@ Cleanup rules:
 
 - Never delete the current branch, the default branch, protected/release branches, or unmerged branches without an explicit branch-by-branch confirmation.
 - For option `1`, local branches that are already merged into `origin/$default_branch` may be deleted with non-force deletion after the successful default-branch push, excluding the current/default/protected branches.
-- If non-force local deletion refuses only because local `HEAD` or local default branch is stale, first set the candidate branch upstream to `origin/$default_branch` or otherwise make Git compare against `origin/$default_branch`, then retry non-force deletion. Do not escalate to force deletion.
+- If fresh ancestry evidence proves a local branch merged but non-force deletion still refuses because local `HEAD` is stale, keep the branch and report the refusal. Do not rewrite its upstream metadata or escalate to force deletion merely to make cleanup pass.
 - If the user said `cleanup`, remote feature branches tied to this cap run or explicitly named by the user should be deleted after fresh remote evidence proves they are merged into `origin/$default_branch`. Use `git push origin --delete <branch>` only for non-current, non-default, non-protected remote branches with matching fresh evidence.
 - Do not delete arbitrary old remote branches just because they are merged. Report them as candidates unless they were created/pushed by this cap run or explicitly named by the user.
-- Use non-force deletion for local branches. If Git still refuses after the `origin/$default_branch` comparison retry, report that refusal instead of escalating to force deletion.
+- Use non-force deletion for local branches. If Git refuses despite fresh ancestry evidence, report that refusal instead of altering tracking metadata or escalating to force deletion.
 - After cleanup, run a fresh branch snapshot and report what changed.
