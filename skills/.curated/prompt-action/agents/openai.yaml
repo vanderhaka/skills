@@ -1,0 +1,6 @@
+interface:
+  display_name: "Prompt Action"
+  short_description: "Revalidate evidence and complete scoped fixes"
+  default_prompt: "Use $prompt-action to revalidate this evidence and complete the smallest authorized fix with proof."
+policy:
+  allow_implicit_invocation: false

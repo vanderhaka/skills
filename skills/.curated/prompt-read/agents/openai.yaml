@@ -1,0 +1,6 @@
+interface:
+  display_name: "Prompt Read"
+  short_description: "Run evidence-first read-only investigations"
+  default_prompt: "Use $prompt-read to investigate this safely without changes and return verified findings."
+policy:
+  allow_implicit_invocation: false
