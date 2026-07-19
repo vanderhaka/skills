@@ -44,8 +44,10 @@ explicitly so their identity and scope are visible in the automation itself.
 - Fetch remote state before deciding what to do.
 - Push committed local-only work. A dirty worktree does not block this safe
   remote-only action.
-- Fast-forward only the currently checked-out branch, and only when that
-  worktree is clean.
+- Attempt to fast-forward the currently checked-out branch even when it has
+  uncommitted work. Git must accept the fast-forward without overwriting local
+  work; otherwise leave the branch and worktree unchanged and report the
+  blocker.
 - Never commit, stash, reset, checkout, force-push, merge non-fast-forward, or
   rebase.
 - Do not resolve divergence. Report it as attention required; no commits are

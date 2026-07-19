@@ -233,13 +233,10 @@ sync_branch() {
     if [[ "$branch" != "$current_branch" ]]; then
       report "$repo_path" "$branch" "REMOTE_AHEAD_INACTIVE" "behind=$remote_ahead; local branch left untouched"
       warnings=$((warnings + 1))
-    elif ((worktree_dirty > 0)); then
-      report "$repo_path" "$branch" "REMOTE_PENDING_DIRTY" "behind=$remote_ahead; worktree untouched"
-      warnings=$((warnings + 1))
     elif git -C "$repo_path" merge --ff-only "$remote_ref" >/dev/null 2>&1; then
-      report "$repo_path" "$branch" "FAST_FORWARDED" "behind=$remote_ahead"
+      report "$repo_path" "$branch" "FAST_FORWARDED" "behind=$remote_ahead dirty=$worktree_dirty"
     else
-      report "$repo_path" "$branch" "FAST_FORWARD_FAILED" "behind=$remote_ahead; worktree left unchanged"
+      report "$repo_path" "$branch" "FAST_FORWARD_BLOCKED" "behind=$remote_ahead; Git left local work unchanged"
       warnings=$((warnings + 1))
     fi
     return

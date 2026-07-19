@@ -49,14 +49,33 @@ test -f "$repo/IN_PROGRESS.txt"
 git clone "$remote" "$peer" >/dev/null
 git -C "$peer" config user.name "Git Repo Sync Test"
 git -C "$peer" config user.email "git-repo-sync@example.invalid"
-rm "$repo/IN_PROGRESS.txt"
 printf 'from peer\n' >> "$peer/README.md"
 git -C "$peer" add README.md
 git -C "$peer" commit -m "Peer commit" >/dev/null
 git -C "$peer" push origin "$branch" >/dev/null
 
-bash "$sync_script" --machine test --root "$repos_root" | grep -F 'FAST_FORWARDED' >/dev/null
+dirty_fast_forward_output="$(HOME="$test_home" bash "$sync_script" --machine test --root "$repos_root")"
+printf '%s\n' "$dirty_fast_forward_output" | grep -F 'FAST_FORWARDED' >/dev/null
 git -C "$repo" log -1 --format=%s | grep -Fx 'Peer commit' >/dev/null
+test -f "$repo/IN_PROGRESS.txt"
+git -C "$repo" status --porcelain | grep -F '?? IN_PROGRESS.txt' >/dev/null
+
+printf 'local untracked work\n' > "$repo/COLLISION.txt"
+printf 'from peer\n' > "$peer/COLLISION.txt"
+git -C "$peer" add COLLISION.txt
+git -C "$peer" commit -m "Conflicting peer file" >/dev/null
+git -C "$peer" push origin "$branch" >/dev/null
+before_collision_head="$(git -C "$repo" rev-parse HEAD)"
+
+blocked_fast_forward_output="$(HOME="$test_home" bash "$sync_script" --machine test --root "$repos_root")"
+printf '%s\n' "$blocked_fast_forward_output" | grep -F 'FAST_FORWARD_BLOCKED' >/dev/null
+after_collision_head="$(git -C "$repo" rev-parse HEAD)"
+test "$before_collision_head" = "$after_collision_head"
+grep -Fx 'local untracked work' "$repo/COLLISION.txt" >/dev/null
+
+rm "$repo/COLLISION.txt"
+HOME="$test_home" bash "$sync_script" --machine test --root "$repos_root" | grep -F 'FAST_FORWARDED' >/dev/null
+git -C "$repo" log -1 --format=%s | grep -Fx 'Conflicting peer file' >/dev/null
 
 printf 'local divergence\n' >> "$repo/README.md"
 git -C "$repo" add README.md
@@ -67,12 +86,12 @@ git -C "$peer" commit -m "Remote divergence" >/dev/null
 git -C "$peer" push origin "$branch" >/dev/null
 before_head="$(git -C "$repo" rev-parse HEAD)"
 
-bash "$sync_script" --machine test --root "$repos_root" | grep -F 'DIVERGED' >/dev/null
+HOME="$test_home" bash "$sync_script" --machine test --root "$repos_root" | grep -F 'DIVERGED' >/dev/null
 after_head="$(git -C "$repo" rev-parse HEAD)"
 test "$before_head" = "$after_head"
 
 git -C "$repo" remote set-url origin 'file:///missing/git-repo-sync-remote.git'
-if fetch_failure_output="$(GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS=1 bash "$sync_script" --machine test --root "$repos_root" 2>&1)"; then
+if fetch_failure_output="$(HOME="$test_home" GIT_REPO_SYNC_FETCH_TIMEOUT_SECONDS=1 bash "$sync_script" --machine test --root "$repos_root" 2>&1)"; then
   echo "git-repo-sync tests: FAIL invalid remote unexpectedly synced" >&2
   exit 1
 fi

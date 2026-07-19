@@ -5,8 +5,9 @@ each repository's `origin` remote. It is intended for a shared development
 root such as `~/Desktop/Development`.
 
 It never includes uncommitted work. A dirty repository may still push commits
-that are only local, but it will never pull, merge, rebase, stash, reset, or
-checkout that worktree.
+that are only local, and it may safely fast-forward to committed remote work
+when Git confirms no local file will be overwritten. If Git rejects that
+fast-forward, the branch and worktree are left unchanged.
 
 ## Use It When
 
@@ -38,8 +39,10 @@ Stagger jobs by at least a few minutes. A typical handoff is A at 03:00 and
 
 ## Safety
 
-The script fetches first, pushes local-only commits, and fast-forwards only a
-clean currently checked-out branch. It never force-pushes or resolves a
+The script fetches first, pushes local-only commits, and asks Git to
+fast-forward the currently checked-out branch even when unrelated local work
+is present. Git must confirm that no local work would be overwritten; otherwise
+the script leaves that checkout unchanged. It never force-pushes or resolves a
 divergent branch automatically. A divergence remains intact and is reported
 for deliberate resolution.
 
