@@ -1,6 +1,6 @@
 ---
 name: cap
-description: Verify intended work, repair bounded safe failures, stage exact files or hunks, commit, and push safely. Use for plain cap, commit-and-push, cap dry-run, cap fast, cap verify, cap only, cap watch, cap release, cap cleanup, or local-only cap. Each mode preserves unrelated work and loads only its disclosed operational references.
+description: Verify intended work, stage exact files or hunks, commit, and push safely. Ordinary cap is a fast completion path; use cap release for full release proof. Use for plain cap, commit-and-push, cap dry-run, cap fast, cap verify, cap only, cap watch, cap release, cap cleanup, or local-only cap.
 ---
 
 # Cap
@@ -26,17 +26,19 @@ Finish the intended work with the smallest mode that honestly proves it. Never t
 | `dry-run` | inspect, run safe read-only checks, propose staging/message; no mutation |
 | `fast` | tiny bounded change; focused proof, exact-stage, commit, freshness guard, push |
 | `verify` | verification and read-only diagnostics only |
-| `only` | plain flow restricted to session/named files; ask if set is ambiguous |
+| `only` | standard cap restricted to session/named files; ask if set is ambiguous |
 | `watch` | post-push deployment/status observation only |
 | `release` | full verify/repair/commit/push/deployment-proof and bounded recovery path |
 | `cleanup` | a pushing mode plus safe post-land cleanup limited to run-owned or explicitly named targets |
-| plain | standard verify/repair/exact-stage/commit/freshness/push/status path |
+| plain | default completion path: focused proof, exact-stage, freshness, commit, push, and one current deployment-status check |
 
 Escalate or stop when discovered risk exceeds the mode. `fast` is not valid for migrations/schema, auth/permissions/security, money, production config/env, dependencies/lockfiles, public API contracts, broad refactors, or unproved user-visible runtime behavior.
 
 `only` limits the file/hunk scope; it does not disable the normal push. An explicit `local-only` or `do not push` request keeps the chosen mutation-capable mode commit-only.
 
-Classify release sensitivity during preflight. Plain, `only`, and `cleanup` load the deploy reference after a push: low-risk work gets one association-aware status check, while deployment config, production env handling, public runtime behavior, auth redirects, payments, webhooks, cron, migrations, or equivalent release-sensitive work gets an observation-only full watch. This escalation does not grant automatic deployment-recovery authority; bounded recovery requires `release` or an explicit recovery request.
+Plain `cap` is intentionally a quick, safe completion path, not a release-proof workflow. It uses the smallest meaningful verification for the changed work and one association-aware deployment status check after a push when available. It does not automatically run a full suite, build, environment audit, browser proof, or wait for deployment completion. Use `cap release`, `cap watch`, or an explicit request for live/deployment proof when that fuller work is wanted.
+
+Classify release sensitivity during preflight so the final result can name remaining risk. Sensitivity alone does not upgrade plain, `only`, or `cleanup` into a full deployment watch or grant recovery authority. Bounded recovery requires `release` or an explicit recovery request.
 
 ## Authoritative References
 

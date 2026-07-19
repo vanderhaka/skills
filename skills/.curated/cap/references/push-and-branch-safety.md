@@ -37,7 +37,7 @@ Resolve branch intent from explicit user language first:
 
 If branch intent is not explicit, ask one concise branch-target question after scope and verification are known but before `git commit`. Always use this numbered list, with option `1` first:
 
-1. Cap, merge/land on the default branch, push, then clean up safe merged local branches. Also triggered by `continue`.
+1. Cap, merge/land on the default branch, and push. Also triggered by `continue`.
 2. Cap and keep the work on the current branch, then push that branch.
 3. Cap on a new feature branch from the default branch, then push that branch.
 4. Commit only; do not push yet.
@@ -45,7 +45,7 @@ If branch intent is not explicit, ask one concise branch-target question after s
 
 Apply option `1` by branch state:
 
-- On the default branch: commit and push the default branch, then run the branch cleanup flow.
+- On the default branch: commit and push the default branch.
 - On a non-default branch: merge an already-committed branch into the default branch, or port only the exact intended uncommitted diff onto the default branch, then re-run required staged-diff/freshness checks before committing or pushing.
 - On protected or release branches other than the default branch: ask before committing or pushing even if option `1` was selected.
 
@@ -112,7 +112,7 @@ Summarize each branch in one line with:
 
 Flag branches untouched for 2 or more weeks as stale.
 
-Branch cleanup is opt-in, except option `1` in the branch-target menu opts into safe merged-local cleanup after the default-branch push succeeds. When the user says `cleanup` in the cap request, cleanup is part of the requested work and should be completed after a successful landing instead of reported as a follow-up.
+Branch cleanup is opt-in. Run it only when the user says `cleanup` in the cap request or explicitly asks for branch/worktree hygiene.
 
 Always clean up temporary worktrees created by the cap run before the final response. Use `git worktree remove <path>` for known temporary worktrees created by this run, then `git worktree prune` to drop stale administrative records. Do not remove pre-existing user worktrees unless the user explicitly named them or they are missing on disk and `git worktree prune` can safely clear the stale record.
 
@@ -130,7 +130,6 @@ Compare mergedness against `origin/$default_branch`, not the local default branc
 Cleanup rules:
 
 - Never delete the current branch, the default branch, protected/release branches, or unmerged branches without an explicit branch-by-branch confirmation.
-- For option `1`, local branches that are already merged into `origin/$default_branch` may be deleted with non-force deletion after the successful default-branch push, excluding the current/default/protected branches.
 - If fresh ancestry evidence proves a local branch merged but non-force deletion still refuses because local `HEAD` is stale, keep the branch and report the refusal. Do not rewrite its upstream metadata or escalate to force deletion merely to make cleanup pass.
 - If the user said `cleanup`, remote feature branches tied to this cap run or explicitly named by the user should be deleted after fresh remote evidence proves they are merged into `origin/$default_branch`. Use `git push origin --delete <branch>` only for non-current, non-default, non-protected remote branches with matching fresh evidence.
 - Do not delete arbitrary old remote branches just because they are merged. Report them as candidates unless they were created/pushed by this cap run or explicitly named by the user.

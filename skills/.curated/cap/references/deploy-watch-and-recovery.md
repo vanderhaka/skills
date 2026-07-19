@@ -1,19 +1,19 @@
 # Deploy Watch and Recovery
 
-Use this reference after a push in plain, `only`, `cleanup`, or `release` mode, and for an explicit `watch` target. Skip it for an explicit no-push/local-only run.
+Use this reference after a push in plain, `only`, `cleanup`, or `release` mode, and for an explicit `watch` target. Plain, `only`, and `cleanup` perform one current-status check; `release` and `watch` may wait. Skip it for an explicit no-push/local-only run.
 
-Mode gate: `cap watch` and release-sensitive plain, `only`, or `cleanup` runs are observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. A pushing mode does not gain recovery authority merely because it loaded this reference. The recovery loop below runs only in `cap release` or another mode whose current request explicitly authorizes deployment-recovery commits and push.
+Mode gate: `cap watch`, plain, `only`, and `cleanup` are observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. A pushing mode does not gain recovery authority merely because it loaded this reference. The recovery loop below runs only in `cap release` or another mode whose current request explicitly authorizes deployment-recovery commits and push.
 
 ## When to Watch
 
-Run the full deployment watch when:
+Run the full deployment watch only when:
 
 - the user asks for `cap release`, deploy, production proof, or live verification
-- the change touches deployment config, production env handling, public runtime behavior, auth redirects, payments, webhooks, cron, migrations, or other release-sensitive surfaces
-- repo memory or local continuity says a deploy watch is expected for this project
-- the latest linked deployment reports `Error` or `Canceled`
+- repository rules explicitly require it for the named change
 
-For plain `cap` on low-risk changes, a short post-push deployment status check is enough unless one of the escalation conditions applies.
+Release-sensitive changes still need their risk stated in the final result, but do not silently turn plain `cap` into a foreground wait. Use `cap watch` later or `cap release` when the user wants terminal deployment evidence.
+
+For plain, `only`, and `cleanup`, one association-aware status check is enough. If it is still Building, report that current state and finish.
 
 ## Vercel Status Check
 
@@ -23,6 +23,7 @@ If `vercel` is unavailable or the repo is not linked, record deployment observat
 - Prefer an explicitly named deployment URL/identifier in `watch` mode. Otherwise identify the deployment produced by the pushed commit and target branch. Use `vercel inspect` or provider metadata to confirm the association; do not assume the first row belongs to this run when concurrent deployments are possible.
 - If the pushed commit cannot be associated with a deployment, report deployment proof as blocked/unproven instead of watching an arbitrary latest row.
 - If the associated deployment is already `Ready`, `Error`, or `Canceled`, report it inline.
+- In plain, `only`, and `cleanup`, do not poll after this check, even when the deployment is Building.
 - For a full watch, continue polling every 60 seconds until terminal status.
 
 ## Full Vercel Deployment Watch

@@ -30,7 +30,18 @@ Start from the changed files and identify the smallest command that proves the i
 - Do not let fast mode hide a known red baseline. If the repo documents a required cap command for the changed surface, either run it or explicitly report why this request is a focused exception.
 - If a repair expands the run beyond a tiny bounded change, exit fast mode, disclose the expanded scope, and follow plain cap before further mutation.
 
+## Standard Cap
+
+Plain `cap` and `cap only` use the smallest meaningful check for the changed surface. They do not automatically run every configured check.
+
+- Use focused tests, a targeted lint/typecheck, format check, or a small smoke that directly covers the intended change.
+- Run a full suite, build, broad structural analysis, environment audit, or browser/live proof only when the user asks, repository rules require it, the changed surface makes it necessary for the focused proof, or `cap release` is active.
+- Reuse recent valid evidence only when the changed files and relevant runtime conditions have not changed since that evidence was collected; say when evidence is reused.
+- If no focused check can meaningfully cover a risky behavior change, stop and recommend `cap release` rather than quietly substituting a broad, slow workflow.
+
 ## Node / JS / TS
+
+Choose from these checks based on the changed surface and active mode. In plain cap, do not treat this list as an instruction to run every command.
 
 - Lint: repo lint script if present, otherwise `eslint` if configured.
 - Typecheck: repo typecheck script or `tsc --noEmit` if TypeScript is present.
@@ -53,7 +64,9 @@ Use the standard lint, test, build, migration, or smoke commands when they are c
 
 ## Vercel Env Sync Check
 
-If the `vercel` CLI is unavailable or no project is linked, record the env check as skipped with that reason.
+Run this check only when the candidate touches environment/config files, deployment configuration, auth/recovery/callback URLs, or the user asks for `cap release` or an environment audit. Otherwise record it as not applicable; it is not a default pre-push delay.
+
+If the `vercel` CLI is unavailable or no project is linked, record the required env check as skipped with that reason.
 
 - Extract key names from `.env.local`, ignoring blank lines and comments.
 - Never print `.env.local` values.
@@ -75,13 +88,13 @@ For auth-capable web apps, sanity-check public URL and auth redirect envs:
 
 ## Failure Handling
 
-When a required check fails, first decide whether it is safe to repair locally, even if the failure is outside the user's intended diff. Any such repair expands the candidate scope and must be disclosed and rechecked against the active mode before mutation.
+When a required focused check fails, first decide whether it is safe to repair locally within the intended diff. Any repair expands the candidate scope and must be disclosed and rechecked against the active mode before mutation.
 
 In `cap dry-run` and `cap verify`, do not apply repairs. Report the failures and the repair plan instead.
 
 - Keep requested changes and verification-repair changes distinct in reasoning and staging.
-- Do not stop at the first "unrelated existing file" failure if restoring green is straightforward and reviewable.
-- In `cap only`, never repair outside the named/session file set. In `fast`, leave fast mode before an out-of-scope repair.
+- In plain, `fast`, and `cap only`, do not repair baseline failures outside the intended candidate set. Record them as separate follow-up work; do not turn a commit/push into an unrequested repair project.
+- In `cap only`, never repair outside the named/session file set. In `fast`, leave fast mode before any repair that is not tiny and in scope.
 - Target auto-fixers to exact candidate paths. Never run a repo-wide lint/format fixer over a dirty worktree unless the writes are isolated and the expanded scope is already approved.
 - After every fixer, inspect the worktree diff and stop if it changed unexpected files or hunks.
 
@@ -94,7 +107,7 @@ Lint or format failures:
 
 Typecheck or build failures:
 
-- Fix when failures are caused by the current changes or when a baseline failure has a clear, local, deterministic repair.
+- Fix when failures are caused by the current changes. Repair an unrelated baseline only in `cap release` or when the user explicitly asks for it.
 - Safe examples include stale imports, drifted type signatures, broken test typings, or narrow config mismatches.
 - If the repair touches files outside the intended scope, prefer a separate preparatory commit when that keeps history clearer.
 - Re-run after each fix.
@@ -102,18 +115,17 @@ Typecheck or build failures:
 
 Test failures:
 
-- Fix failures when they are local and deterministic, including safe baseline failures that block green verification.
+- Fix failures when they are local, deterministic, and caused by the current changes. Repair an unrelated baseline only in `cap release` or when the user explicitly asks for it.
 - If failures look flaky, environment-specific, externally blocked, or risky to diagnose automatically, stop and report them instead of guessing.
 - If required services, env vars, or fixtures are missing, say so explicitly.
 - Limit to 3 fix loops per category.
 
 Baseline failures outside the intended diff:
 
-- Treat green verification as the preferred outcome, not proof that the current task must stop.
-- Repair the baseline when the change is small, reviewable, and unlikely to hide product decisions.
-- If restoring green requires extra files, keep them out of the feature commit when a separate repair commit is clearer.
-- If the repair is tiny and inseparable from the main change, one commit is acceptable, but explain it in the commit body and summary.
+- In plain, `fast`, and `cap only`, report the failure and leave it untouched. Candidate-focused verification may still support the requested commit.
+- In `cap release`, treat green verification as the preferred outcome. Repair a small, reviewable baseline only when it is unlikely to hide a product decision.
+- Keep a release-time baseline repair in a separate commit when that makes history clearer.
 
 Hard stop:
 
-- Stop before committing if required verification still fails after bounded repair attempts, unless the user explicitly authorizes a best-effort commit.
+- Stop before committing if required candidate-focused verification still fails after bounded repair attempts, unless the user explicitly authorizes a best-effort commit.
