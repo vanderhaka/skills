@@ -49,6 +49,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `skill-repo-maintainer` — create, validate, scrub, and publish public-safe skill folders.
 - `skill-rev` — review skill repo changes and push/pull/sync installed skills with the repo.
 - `sonnet-handoff` — coordinate an explicitly requested Claude/Sonnet coding handoff when that runtime is available.
+- `systems-workflow-engineer` — research and model a complete web/software system, diagnose lifecycle gaps, and produce a traceable builder-ready delivery graph.
 - `tdd-plan-grill` — stress-test a test-first or feature-orchestrator plan.
 - `ui-ux-fix-sweep` — repair accepted UX findings in controlled, verified slices.
 - `ux-persona-review` — run an evidence-backed read-only UX audit through 15 persona lenses.
@@ -64,6 +65,8 @@ If the user only asked for advice, stop after the recommendation. If the user as
 ## Main Routes
 
 ### Broad Feature Work
+
+Use `systems-workflow-engineer` before feature execution when the user needs a whole product or operational system researched and specified end to end, wants an existing CRM/invoicing/workflow system diagnosed for lifecycle gaps, or needs a low-judgement builder plan grounded in one traceable contract.
 
 Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/progress.md`, or "keep going until complete" execution.
 

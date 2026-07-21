@@ -1,0 +1,6 @@
+interface:
+  display_name: "Systems & Workflow Engineer"
+  short_description: "Design and diagnose complete system lifecycles"
+  default_prompt: "Use $systems-workflow-engineer to design or diagnose this web or software system end to end, then produce a traceable contract and builder-ready delivery graph."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,82 @@
+# Research Protocol
+
+Use this protocol before fixing the system contract. Research establishes applicable requirements; it does not choose the product on the user's behalf.
+
+## 1. Build the applicability profile
+
+Record:
+
+- system category and business purpose;
+- primary and secondary user groups;
+- operating jurisdictions and currencies;
+- money, tax, identity, health, or other regulated concerns;
+- personal, confidential, or high-impact data;
+- roles, tenants, and permission boundaries;
+- external providers, protocols, and delivery channels;
+- expected volume, latency, availability, and recovery needs;
+- target environments, deployment model, and support model;
+- selected capabilities and explicit exclusions.
+
+An applicability change invalidates research that depended on the old profile.
+
+## 2. Open a question register
+
+Create one question for each completeness dimension that could affect behaviour. Label it:
+
+- `FACT`: discoverable from project evidence or authoritative sources;
+- `DECISION`: a material product or business choice;
+- `ASSUMPTION`: a reversible working premise with a named validation point;
+- `BLOCKER`: missing authority, access, or information that prevents a safe result.
+
+Investigate `FACT` questions. Present `DECISION` questions with consequences and a recommended default. Use assumptions only when reversal is cheap and visible.
+
+## 3. Use the strongest available source
+
+Prefer, in order:
+
+1. applicable law, regulator, or government guidance;
+2. maintained standards, specifications, and protocol RFCs;
+3. official provider documentation and service contracts;
+4. authoritative domain organisations;
+5. project requirements and verified stakeholder decisions;
+6. secondary material for discovery or comparison only.
+
+For technical choices, use current primary documentation. For existing systems, distinguish stated intent from observed behaviour.
+
+## 4. Keep a claim-level source record
+
+For every material external requirement, record:
+
+```text
+SRC-ID:
+Claim:
+Source title and publisher:
+Direct URL or project path:
+Published or updated date, when available:
+Retrieved date:
+Applicability:
+Contract effect:
+Confidence: HIGH | MEDIUM | LOW
+Conflicts or caveats:
+```
+
+One source can support several claims, but each claim must show its own applicability and contract effect. Preserve conflicting evidence until it is reconciled.
+
+## 5. Apply freshness and reuse gates
+
+Reuse research only when system category, scope, jurisdiction, providers, and material source versions remain compatible. Refresh it when any of those change, when a source is time-sensitive, or when the claim could reasonably have drifted.
+
+Record `NOT_APPLICABLE` only with a short rationale. Record `UNKNOWN` when evidence is unavailable; never turn absence of evidence into a requirement.
+
+## 6. Finish research with a requirement map
+
+For every relevant completeness dimension, list:
+
+- externally sourced requirements;
+- project-specific requirements;
+- open decisions;
+- assumptions and their validation points;
+- exclusions or `NOT_APPLICABLE` rationale;
+- risks and blockers.
+
+Research is ready only when the map can drive the domain model without hidden policy choices.

@@ -88,6 +88,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
 - `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.
+- `systems-workflow-engineer` — design, diagnose, or repair complete web and software systems through researched lifecycle contracts, traceable coverage, and builder-ready delivery graphs.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
 - `ui-ux-fix-sweep` — repair an evidence-backed UX audit in controlled slices and verify every accepted finding.
 - `ux-persona-review` — run evidence-backed UX and usability audits through 15 persona lenses, with route maps, screenshots, persona notes, findings JSON, and a prioritized UX review report.
