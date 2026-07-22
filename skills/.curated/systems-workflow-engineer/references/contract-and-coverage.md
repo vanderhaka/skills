@@ -14,11 +14,27 @@ Record:
 6. external systems and authoritative data boundaries;
 7. important commands, events, and side effects.
 
-Give states positive business meanings. Use explicit transition tables:
+Give states positive business meanings; `STATE-*` IDs name states. Transitions carry their own `TRN-*` IDs in explicit tables:
 
 ```text
-STATE-ID | From | Command or event | Preconditions | Atomic effects | To | Failure result
+TRN-ID | From state | Command or event | Preconditions | Atomic effects | To state | Failure result
 ```
+
+### State diagrams
+
+Render each entity's state machine as a Mermaid diagram derived from the transition table. The table is authoritative: regenerate the diagram whenever a state or transition changes; never hand-edit the diagram into disagreement.
+
+```mermaid
+stateDiagram-v2
+    n1 : n1 · DRAFT (STATE-01)
+    n2 : n2 · SENT (STATE-02)
+    n3 : n3 · PAID (STATE-03)
+    [*] --> n1
+    n1 --> n2 : TRN-01 send
+    n2 --> n3 : TRN-04 webhook fulfilment
+```
+
+Node aliases (`n1`, `n2`, …) exist so people can point at nodes quickly in conversation and reviews. Rules: the alias appears in the node's display text; every edge label starts with its `TRN-*` ID; aliases are append-only and never renumbered; when a workspace holds more than one diagram, give each diagram a one-letter prefix (`b1`, `d1`, …) so every alias stays unique workspace-wide.
 
 ## `contract.md`
 
@@ -36,6 +52,19 @@ Failure consequence:
 ```
 
 Each requirement expresses one observable obligation. Separate functional behaviour from quality thresholds when they can fail independently.
+
+### Invariants
+
+```text
+INV-ID:
+Statement: ... must always / must never ...
+Scope: entities, states, and flows it spans
+Enforced at: the boundary or mechanism that guarantees it
+Violation consequence:
+Proof method:
+```
+
+An invariant holds across flows; a requirement obliges one behaviour. When a rule reads "at no point may X", record it as an invariant, not a requirement.
 
 ### End-to-end flows
 
@@ -90,6 +119,8 @@ Evidence statuses:
 - `OUT_OF_SCOPE`: excluded by the accepted boundary with a rationale.
 
 A design plan leaves unbuilt requirements `MISSING`. `DONE` is an implementation claim, not proof. Each in-scope row has one accountable implementation owner; shared tests or integration packets can support it without splitting accountability.
+
+When the table becomes unwieldy to edit reliably, keep one block per ID with the same fields instead — the fields are mandatory, the layout is not.
 
 ## Closure checks
 

@@ -2,6 +2,8 @@
 
 Builder packets translate the frozen contract into literal, dependency-ordered work. They reduce implementation judgement without hiding system context.
 
+At `LEAN` depth, packets may live as sections inside `implementation-plan.md` instead of separate files; every other rule here still applies to each packet.
+
 ## Build the full graph first
 
 In `implementation-plan.md`, list every packet with:

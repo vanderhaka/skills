@@ -2,6 +2,8 @@
 
 Use the twelve dimensions as a coverage frame, not a feature checklist. A dimension is complete when all requirements made applicable by the system's scope are addressed or explicitly deferred.
 
+Record a verdict for every dimension in a ledger (`DIM-01`…`DIM-12`, `APPLICABLE` or `NOT_APPLICABLE`, one-line rationale) in `research.md` — or in `contract.md` at `LEAN` depth. The ledger is what makes the sweep checkable: an unlisted dimension is an unswept dimension, not an inapplicable one.
+
 ## 1. Destination and actors
 
 Define the outcome, user groups, operators, administrators, external actors, role changes, and who owns each terminal decision.
@@ -84,3 +86,5 @@ actor -> trigger -> precondition -> command -> transition -> data effect
 ```
 
 At each step, inspect permissions, failures, retries, duplicates, cancellation, and proof. Any unexplained link is a contract gap.
+
+Walk the full chain for every flow that touches money, permissions, destructive actions, or external side effects. For the remaining flows, walk the happy path plus at least one failure path, and record which flows received the full walk so the sampling stays visible.
