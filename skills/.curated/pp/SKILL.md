@@ -1,9 +1,9 @@
 ---
-name: p
+name: pp
 description: Create, repair, or critique a copy-paste prompt for Codex, ChatGPT, or GPT-5.6. Use prompt-read for evidence-only work and prompt-action to revalidate and fix a reported problem. Do not perform the underlying task.
 ---
 
-# P
+# PP
 
 ## Purpose
 

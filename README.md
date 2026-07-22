@@ -75,7 +75,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
 - `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
-- `p` — create, improve, or critique a copy-paste prompt without executing the underlying task.
+- `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
 - `progress` — discover the best real product improvement, get one approval, then execute through a fresh worktree, dependency graph, self-QA, and a demo-ready delivery package.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.

@@ -36,7 +36,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
-- `p` — create, improve, or critique a copy-paste prompt without executing the underlying task.
+- `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
 - `progress` — discover and deliver one approved production-ready improvement through a fixed worktree, graph, QA, and demo protocol.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
@@ -116,7 +116,7 @@ Use `handoff` when the user wants to wrap the session or create next-session con
 
 Use `write-goals` when the user wants a durable Codex `/goal` objective or needs to decide whether goal mode fits.
 
-Use `p` when the user wants a copy-paste prompt created, improved, or critiqued without carrying out its underlying task.
+Use `pp` when the user wants a copy-paste prompt created, improved, or critiqued without carrying out its underlying task.
 
 Use `skill-repo-maintainer` when creating, editing, publishing, or public-safety-checking skills.
 
