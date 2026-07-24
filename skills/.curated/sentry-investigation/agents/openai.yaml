@@ -1,0 +1,4 @@
+interface:
+  display_name: "Sentry Investigation"
+  short_description: "Read-first diagnosis of Sentry errors"
+  default_prompt: "Use $sentry-investigation to investigate the relevant Sentry issue with narrow, read-only, redacted evidence and map it to local code. Do not mutate Sentry without explicit action-time approval."
