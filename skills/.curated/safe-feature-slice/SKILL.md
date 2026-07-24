@@ -54,7 +54,7 @@ For broad whole-feature delivery with a canonical dependency graph and parallel 
 
 1. Resolve the branch and load its required reference before action.
 2. Establish the working brief and risk tier; ask only unresolved material decisions.
-3. In build mode, prove `RED`, make the smallest `GREEN`, then `REFACTOR` without widening behavior.
+3. In build mode, use the cheapest truthful proof loop: every slice needs a falsifiable completion check, but not every slice needs RED. Use `RED -> GREEN -> REFACTOR` for bugs and deterministic risk rules, `LOCK -> CHANGE -> VERIFY` for existing behavior or refactors, acceptance plus real runtime proof for UI, and invariant/contract checks for migrations or providers.
 4. Run focused regression, repo, runtime, boundary, migration, and integration gates required by the risk.
 5. In review mode, lead with confirmed file/line evidence; separate hypotheses, missing evidence, and decisions.
 6. Reconcile the plan if one exists, then continue the next required eligible slice unless the request imposed a stop or a real blocker remains.

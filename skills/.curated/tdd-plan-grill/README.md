@@ -13,14 +13,14 @@
 
 ## How It Works
 
-The skill reviews the plan for completeness, ambiguity, feasibility, test quality, dependency order, and scope control. It asks focused questions when needed, records decisions in `grill-review.md`, and updates the plan so implementation can proceed.
+The skill reviews the plan for completeness, ambiguity, feasibility, independently completable slices, dependency conflicts, and proof quality. It updates the canonical `plan.md` directly and asks only material questions. A separate `grill-review.md` is optional for an explicit audit trail.
 
 ## What You Get
 
 - TDD plan critique.
 - Missing decision list.
 - Better acceptance criteria.
-- Stronger RED/GREEN/REFACTOR path.
+- Proof matched to the work type, without manufactured RED.
 - Updated plan ready for `safe-feature-slice` or `feature-orchestrator`.
 
 ## Not For

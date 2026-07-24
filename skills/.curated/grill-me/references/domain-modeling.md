@@ -28,7 +28,7 @@ Prefer concrete scenarios over abstract taxonomy:
 Write only durable context:
 
 - `CONTEXT.md`: canonical terms, actor relationships, lifecycle language, and business meaning.
-- `plans/<feature-slug>/decisions.md`: feature-specific decisions, safe defaults, rejected options, blockers, and downstream implications.
+- `plans/<feature-slug>/plan.md`: concise feature-specific decisions, safe defaults, blockers, and downstream implications. Use optional `decisions.md` only when material rationale needs separate durable treatment.
 - `docs/adr/YYYY-MM-DD-short-title.md`: hard-to-reverse decisions with real alternatives and future-reader value.
 
 Do not put implementation details in `CONTEXT.md` unless the implementation name is also the domain term.

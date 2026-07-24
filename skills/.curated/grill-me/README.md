@@ -13,13 +13,13 @@
 - A feature or refactor needs shared understanding before planning or coding.
 - Domain terms, actor names, lifecycle states, or product rules need to be clarified.
 - Glossary conflicts, ownership rules, or code-vs-domain contradictions need to be resolved.
-- Decisions should survive into `CONTEXT.md`, `docs/adr/`, or `plans/<feature-slug>/decisions.md`.
+- Decisions should survive into `CONTEXT.md`, `docs/adr/`, or the canonical feature `plan.md`.
 
 ## How It Works
 
-The skill classifies each possible question before asking it. Routine technical decisions and reversible light business defaults are decided by the model, logged for review, and not turned into confirmation prompts. Material decisions are asked one at a time with a recommended answer. When used before `feature-orchestrator`, it records decisions in `plans/<feature-slug>/decisions.md`.
+The skill classifies each possible question before asking it. Routine technical decisions and reversible light business defaults are decided by the model, logged for review, and not turned into confirmation prompts. Material decisions are asked one at a time with a recommended answer. Before `feature-orchestrator`, it returns a concise intake packet; the canonical `plan.md` holds short decisions and an optional `decisions.md` holds only material standalone rationale.
 
-Docs mode fires when the user says "grill with docs", or when the grilled decisions must survive the chat in durable project docs; otherwise the skill stays chat-only. In docs mode it also stress-tests domain language with concrete scenarios, glossary conflicts, ownership rules, and code-vs-domain contradictions, and updates the relevant durable docs (`CONTEXT.md`, `docs/adr/`, `plans/<feature-slug>/decisions.md`) instead of leaving the knowledge trapped in chat.
+Docs mode fires when the user says "grill with docs", or when the grilled decisions must survive the chat in durable project docs; otherwise the skill stays chat-only. In docs mode it also stress-tests domain language with concrete scenarios, glossary conflicts, ownership rules, and code-vs-domain contradictions, and updates only the relevant durable source (`CONTEXT.md`, an ADR, the feature `plan.md`, or its optional `decisions.md`).
 
 ## What You Get
 

@@ -11,7 +11,7 @@ Turn any issue source into a blunt, decision-ready fix strategy.
 
 This skill is the senior operator layer before implementation. It explains the issues in plain English, makes priority calls, recommends practical fixes, and tells the user the next workflow step.
 
-This skill is chat-only. It does not create or edit `plans/<slug>/`, `decisions.md`, `plan.md`, `progress.md`, migrations, code, tests, or repo files.
+This skill is chat-only. It does not create or edit `plans/<slug>/`, `decisions.md`, `plan.md`, migrations, code, tests, or repo files.
 
 ## Inputs
 
@@ -87,6 +87,8 @@ When useful, group issues into fix waves:
 - Wave 2: important correctness, UX, and reliability work unlocked by Wave 1.
 - Wave 3: polish, cleanup, documentation, and lower-risk follow-through.
 
+These are priority groups, not worker schedules. `feature-orchestrator` derives execution waves from live dependencies and mutable-resource conflicts.
+
 ## Routing Rules
 
 End every response with `Next Suggested Step`. Recommend exactly one route.
@@ -95,13 +97,13 @@ one-line tradeoff. Never list more than two alternatives.
 
 Route to `feature-orchestrator`'s graph-plan stage (`references/stages/graph-plan.md`) when:
 
-- the issues are clear enough to become dependency-graph nodes
+- the accepted outcomes are clear enough to become independently completable slices
 - priorities and risk surfaces are understood
 - no unresolved product or safety decision blocks planning
 - the work spans multiple slices, files, or fix waves
 
 The graph-plan stage is the planning stage of `feature-orchestrator`; execution
-continues there under one canonical `progress.md`.
+continues there under one canonical `plan.md`.
 
 Route to `safe-feature-slice` when:
 
@@ -236,7 +238,7 @@ Also viable:
 - When compacting a UI/UX/E2E report, retain the `UX-E2E-###` to `I#` crosswalk and E2E regression contract for every accepted item, even when its prose is condensed.
 - In `Recommended Fix Order`, omit empty waves; collapse to a single wave when sequencing adds nothing.
 
-Issue IDs are the traceability handle for the rest of the flow. When routing to `feature-orchestrator`'s graph-plan stage, every accepted issue ID must map to at least one graph node.
+Issue IDs are the traceability handle for the rest of the flow. When routing to `feature-orchestrator`'s graph-plan stage, every accepted issue ID must map to at least one independently completable slice. One slice may cover several IDs only when outcome, ownership, dependencies, and proof match.
 
 ## Rules
 

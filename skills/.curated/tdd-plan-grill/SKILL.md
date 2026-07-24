@@ -1,183 +1,61 @@
 ---
 name: tdd-plan-grill
-description: Stress-test a test-first or feature-orchestrator plan before implementation. Review `plans/{slug}-tdd/plan.md` or `plans/{slug}/plan.md` across completeness, scope, dependency graph, feasibility, test strategy, gates, and ambiguity; ask focused questions; record decisions in `grill-review.md`; and update the plan when approved. Use when the user wants to grill or harden a test-first plan, slice plan, or orchestrated feature graph. Inside a running feature-orchestrator flow, prefer its plan-grill stage.
+description: Stress-test an existing test-first, slice, or feature-orchestrator plan before implementation. Use when the user explicitly wants a standalone plan grill focused on completeness, independently completable slices, dependency safety, feasibility, proof choice, gates, or material ambiguity. Inside a running feature-orchestrator flow, use its packaged plan-grill stage instead.
 ---
 
 # TDD Plan Grill
 
-## Overview
+## Outcome
 
-Challenge a test-first or orchestrated feature plan before code gets written. Read the plan, inspect the codebase, rank the highest-impact risks, ask focused follow-up questions, record the decisions, and then update the plan if the user agrees. This sits before `safe-feature-slice` for standalone implementation and before worker launch for `feature-orchestrator` flows.
-
-Be adversarial about the plan, not the user. Surface gaps that would change issue count, sequencing, tests, or assumptions. Skip low-value nitpicks.
+Make one existing `plan.md` executable without creating a competing plan or process. Fix evidence-backed structural defects directly, ask only material questions the repo cannot answer, and leave a clear verdict in the reviewed plan.
 
 ## Inputs
 
-Accept any of these:
+Accept:
 
-- `plans/{slug}-tdd/` or `plans/{slug}-tdd/plan.md`
-- `plans/{slug}/` or `plans/{slug}/plan.md` (feature-orchestrator graph)
-- `$tdd-plan-grill` when there is exactly one likely plan in `plans/`
-- Optional focus areas such as completeness, dependencies, or test strategy
+- `plans/{slug}-tdd/plan.md` for a standalone test-first plan;
+- `plans/{slug}/plan.md` for a standalone review of an orchestrated graph;
+- `$tdd-plan-grill` when exactly one likely plan exists.
 
-## Output Files
+If no plan exists, route to `safe-feature-slice plan-only` or `feature-orchestrator`. Inside an active `feature-orchestrator` run, return control to its packaged `references/stages/plan-grill.md`; do not run a second grill.
 
-- `grill-review.md` in the reviewed plan's folder
-- Updated `plan.md` in that folder when the user approves changes
+## State Boundary
 
-## Codex-Only Rules
+`plan.md` remains authoritative. `grill-review.md` is optional and exists only when the user requests a separate review artifact or audit requirements need a durable question-and-answer trail. Do not create it merely because an older template did.
 
-- Do not use Claude-only tools or conventions.
-- Use `multi_tool_use.parallel` for read-only inspection when it helps.
-- Ask the user directly in plain English when a plan-changing decision is required.
-- Keep every question grounded in the actual plan and codebase.
-- Do not edit `plan.md` until the user has confirmed the proposed changes.
+## Review Contract
 
-## References
+Read the full plan, repo instructions, relevant code/tests/contracts, and [`references/review-dimensions.md`](references/review-dimensions.md). Reject:
 
-Before analysis, read:
+- missing accepted outcomes or preservation requirements;
+- graph nodes that are files, fixtures, test phases, review passes, or implementation microsteps rather than independently completable slices;
+- dependencies that do not unlock work;
+- static parallel groups instead of a ready set derived from dependencies and mutable-resource conflicts;
+- overlapping write or resource ownership;
+- vague acceptance criteria or unsupported assumptions;
+- proof that does not match the work type;
+- missing browser, boundary, migration, provider, or production gates where risk requires them;
+- invented workers, reports, or scaffolding.
 
-- `references/review-dimensions.md` for the six review dimensions and question-writing rules. This is a required pre-step, not optional context.
+Every slice needs a falsifiable completion check, but not every slice needs RED:
+
+- bugs, deterministic domain rules, parsers, state transitions, auth, permissions, or money: `RED -> GREEN -> REFACTOR`;
+- existing behavior or refactors: `LOCK -> CHANGE -> VERIFY`;
+- UI: acceptance -> implement -> real browser proof;
+- migrations/providers: invariant or contract -> change -> boundary read-back;
+- config/scaffold/docs: baseline or exact check -> change -> rerun.
+
+Do not manufacture RED, test implementation details, weaken assertions, over-mock the dangerous boundary, or add tests that cannot fail for the intended reason.
 
 ## Workflow
 
-### 1. Resolve the plan folder
+1. Resolve the single plan and read it fully.
+2. Inspect only enough nearby source and tests to verify plan assumptions.
+3. Rank defects by whether they change outcome coverage, slice boundaries, dependencies/conflicts, proof, or safety.
+4. Apply safe, repo-evident corrections directly when the user asked to harden or update the plan.
+5. Ask one material question at a time only when the answer changes product behavior, money, permissions, ownership, destructive actions, data/migration direction, external contracts, or another irreversible boundary.
+6. Recompute the dependency-ready, conflict-free graph after changes. Do not store static worker waves.
+7. Record one verdict in `plan.md`: `PASS`, `PASS WITH RISKS`, `BLOCKED`, or `FAIL`, with only unresolved risks and changed decisions.
+8. Finish with the plan path, material changes, remaining blocker/risk, and one next action.
 
-- If the user gives `plans/{slug}-tdd/`, use it.
-- If the user gives `plans/{slug}-tdd/plan.md`, use its parent folder.
-- Otherwise inspect `plans/*-tdd/plan.md` and `plans/*/plan.md`.
-- If none exist, stop and tell the user to create a plan with `safe-feature-slice` in `plan-only` mode or `feature-orchestrator` first.
-- If more than one exists and no target is obvious, ask which plan to review.
-
-### 2. Read the real context
-
-- Read the full `plan.md`.
-- Read the project manifest and likely feature-area files to understand the stack, test runner, and current architecture.
-- If `grill-review.md` already exists, read it before continuing and extend it instead of starting from scratch unless the user asks for a fresh review.
-
-### 3. Create or refresh `grill-review.md`
-
-If the file does not exist, create it with:
-
-```markdown
-# Grill Review: {feature name}
-
-Plan: {path to the reviewed plan.md}
-Date: {YYYY-MM-DD}
-Status: IN_PROGRESS
-
----
-```
-
-If it already exists, keep the prior audit trail and append new rounds below it.
-
-### 4. Analyze silently before asking anything
-
-Read `references/review-dimensions.md` and build an internal findings list across:
-
-1. completeness
-2. scope and sizing
-3. dependencies and ordering
-4. technical feasibility
-5. test strategy
-6. assumptions and ambiguity
-
-Rank findings by impact:
-
-- plan structure changes
-- dependency or sequencing risks
-- test weakness that could hide broken behavior
-- lower-value clarifications
-
-### 5. Present a short assessment
-
-Before asking questions, summarize:
-
-- how many issues and waves the plan has
-- what is already strong
-- the top 2-4 concerns, in impact order
-- how many questions you want to ask first
-
-Keep this summary brief. The point is to orient the user, not to dump the whole analysis.
-
-### 6. Ask focused questions in rounds
-
-- Start with the questions most likely to change the plan.
-- Ask 5-10 questions in the first round.
-- Offer concrete options where possible.
-- Group related questions together.
-- Reference issue numbers, behaviors, dependencies, or file paths directly.
-- If answers are thin or create new risks, ask one more focused follow-up round.
-- Cap the review at 3 rounds total. If concerns remain, document them and move on.
-
-Prefer questions like:
-
-- `Issue 4 assumes optimistic updates. Should failures roll back inline or refresh from the server?`
-- `Issue 2 and Issue 3 both modify auth state. Should they merge into one scaffold issue or stay separate?`
-
-Avoid generic prompts like:
-
-- `Anything else to consider?`
-- `How should this work?`
-
-### 7. Record each round in `grill-review.md`
-
-After every answer batch, append:
-
-```markdown
-## Round {N}: {primary dimension}
-
-### Questions Asked
-1. ...
-
-### Answers
-1. ...
-
-### Decisions Made
-- ...
-
-### Plan Changes Required
-- [ ] ...
-```
-
-Record what changed, why it changed, and which issue numbers are affected.
-
-### 8. Propose the plan edits
-
-When the questions are resolved, summarize the exact edits under plain headings:
-
-- Added
-- Modified
-- Removed or merged
-- Reordered
-
-Then ask for confirmation before changing `plan.md`.
-
-### 9. Apply the approved changes
-
-Once the user confirms:
-
-- update `plan.md`
-- renumber issues if needed
-- refresh dependency waves
-- keep acceptance criteria, regression guards, and verification notes aligned with the new structure
-- mark the applied items in `grill-review.md`
-
-### 10. Finish with a verdict
-
-Set `Status: COMPLETE` in `grill-review.md` and add a final section with:
-
-- issue count
-- wave count
-- what changed
-- unresolved concerns that do not block implementation
-- next step: `safe-feature-slice plans/{slug}-tdd/` for standalone implementation, or `feature-orchestrator plans/{slug}/` for an orchestrated graph
-
-## Quality Rules
-
-- Read the full plan before asking any questions.
-- Challenge assumptions, but do not invent requirements the user did not confirm.
-- Prefer plan changes over vague warnings.
-- Do not ask the user questions you can answer by reading the codebase.
-- Keep the review traceable: every material question, answer, and decision goes in `grill-review.md`.
-- If the plan is already solid, say so plainly and keep the edits minimal.
+Do not pause for confirmation on routine corrections already authorized by the review request. Do not turn a sound plan into a larger one merely to demonstrate scrutiny.

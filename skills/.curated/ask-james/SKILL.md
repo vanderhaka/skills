@@ -37,7 +37,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
 - `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
-- `progress` — discover and deliver one approved production-ready improvement through a fixed worktree, graph, QA, and demo protocol.
+- `progress` — discover one high-value non-conflicting product improvement, get one approval, then hand one canonical plan to feature-orchestrator.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic experiments before real implementation.
@@ -69,9 +69,9 @@ If the user only asked for advice, stop after the recommendation. If the user as
 
 Use `systems-workflow-engineer` before feature execution when the user needs a whole product or operational system researched and specified end to end, wants an existing CRM/invoicing/workflow system diagnosed for lifecycle gaps, or needs a low-judgement builder plan grounded in one traceable contract.
 
-Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/progress.md`, or "keep going until complete" execution.
+Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/plan.md`, or "keep going until complete" execution.
 
-Use `progress` when the user wants Codex to find the best product improvement first, get one approval, create a fresh worktree, execute through a strict dependency graph, self-QA, and produce a demo-ready delivery package.
+Use `progress` when the product target still needs evidence-based discovery, active-work conflict checks, and one approval before `feature-orchestrator` creates the delivery graph.
 
 Use `safe-feature-slice` when the work is one narrow feature/fix or a small risky slice touching money, permissions, ownership, destructive actions, state transitions, webhooks, migrations, integrations, or customer-visible records.
 
@@ -79,7 +79,7 @@ Use `safe-feature-slice` in `plan-only` mode when the user explicitly wants plan
 
 ### Decisions Before Work
 
-Use `grill-me` in docs mode (also triggered by "grill with docs") when a codebase feature, refactor, product/design choice, or architecture decision needs material decisions clarified and the results should land in `CONTEXT.md`, ADRs, or `plans/<feature-slug>/decisions.md`.
+Use `grill-me` in docs mode (also triggered by "grill with docs") when a codebase feature, refactor, product/design choice, or architecture decision needs material decisions clarified and the results should land in `CONTEXT.md`, an ADR, the canonical feature `plan.md`, or its optional `decisions.md`.
 
 Use `grill-me` when the user wants to stress-test a plan or design, but no durable project docs need to be updated.
 

@@ -30,7 +30,7 @@ It ends by routing to the right next step.
 
 ## Not For
 
-Use `feature-orchestrator`'s graph-plan stage when the strategy is already clear and ready to become graph nodes. Use `feature-orchestrator`'s intake-grill stage when a missing decision materially changes scope or safety. Use `safe-feature-slice` when the work is one narrow fix on a risky surface and a full dependency graph would be overhead.
+Use `feature-orchestrator`'s graph-plan stage when the strategy is already clear and ready to become independently completable slices in one `plan.md`. Use `feature-orchestrator`'s intake-grill stage when a missing decision materially changes scope or safety. Use `safe-feature-slice` when the work is one narrow fix on a risky surface and a full dependency graph would be overhead.
 
 ## Install
 

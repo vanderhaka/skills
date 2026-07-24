@@ -1,10 +1,10 @@
 # progress
 
-`progress` runs a strict production-progress protocol for existing products.
+`progress` is the discovery-and-approval pre-stage for improving an existing product.
 
-Use it when Codex should inspect an internal app, find the best real improvement, coordinate with other active worktrees, get one approval, create a fresh worktree, execute through a dependency graph with safe worker waves, QA the result, and package formal plus plain-English demo summaries.
+Use it when Codex should inspect an internal app, find the best real improvement, avoid overlap with active worktrees, get one approval, and then hand the accepted target to `feature-orchestrator`.
 
-It creates the same artifact set every time under `plans/<slug>/`, including discovery, approval, shared contract, execution graph, plain-English before/after summaries, verification, demo, and final delivery files, plus a `handoff.md` when a run ends incomplete. It also maintains `plans/progress-registry.md` so parallel runs can avoid duplicating or conflicting with active work.
+It keeps a local `plans/progress-registry.md` for conflict detection and one canonical `plans/<slug>/plan.md` for delivery state. Extra decision, verification, handoff, or worker-report artifacts are created only when the downstream skill's risk or continuity contract requires them.
 
 Install:
 

@@ -1,167 +1,91 @@
-# Graph And Progress Contract
+# Graph And State Contract
 
-Use this reference when creating or updating `plans/<feature-slug>/plan.md`, `progress.md`, `decisions.md`, or `verification.md`.
+Use this reference when creating or updating `plans/<feature-slug>/`.
 
-## `plan.md`
+`plan.md` is the only required state file. It owns the brief, material decisions, dependency graph, live slice status, blockers, and accepted evidence. Workers never edit it.
+
+Create optional files only when the information cannot stay concise in `plan.md`:
+
+- `decisions.md` for material product, security, data, migration, money, or provider decisions that need durable rationale.
+- `verification.md` for a durable final audit or unusually broad proof.
+- `agent-runs/` for multi-session continuity, audit-sensitive work, or repository-required worker receipts.
+
+Do not create optional files merely because a template exists. Existing feature folders may keep their established state files, but one file must remain the named live source of truth.
+
+## Lean `plan.md`
 
 ```markdown
 # Feature Plan: {feature}
 
 Status: PLANNING | READY | IN_PROGRESS | BLOCKED | COMPLETE | RETIRED
 Last updated: YYYY-MM-DD
-Owner: feature-orchestrator
 
-## Working Brief
-- Feature:
-- Primary actors:
-- Core invariant:
-- Previous intended behaviors:
-- Intentional behavior changes:
-- Unsafe outcomes:
-- Evidence:
-- Assumptions:
+## Outcome
+- Requested result:
+- Must preserve:
+- Must not:
 - Out of scope:
 
-## Risk Classification
-- Overall tier:
-- Live-data risk:
-- Migration risk:
-- External-contract risk:
+## Material Decisions
+- None, or concise decisions and blockers.
 
 ## Dependency Graph
-| Node | Title | Tier | Depends On | Parallel Group | Shared-State Risk | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| S1 | Example behavior | T1 | none | W1-A | none | PENDING |
+| Slice | Outcome | Depends On | Owns / Conflicts | Owner | Status |
+| --- | --- | --- | --- | --- | --- |
+| S1 | When X, then Y | none | `src/example.ts`; no shared state | unassigned | PENDING |
 
-## Nodes
+## Slice Cards
 
-### S1 - {short behavior title}
-Status:
-Tier:
-Type: scaffold | behavior | integration | verification | refactor | ops
-Actor/trigger:
-Behavior to test: When X, then Y
-Invariant protected:
-Intentional behavior changes:
-Previous intended behaviors preserved:
-Unsafe outcomes:
-Dependencies:
-Expected files:
-Write boundaries:
-Acceptance criteria:
-- [ ] ...
-Regression guards:
-- ...
-RGR:
-- RED:
-- GREEN:
-- REFACTOR:
-Gates:
-- Repo gate:
-- Browser gate:
-- Boundary/migration gate:
-External docs needed:
-Parallelization:
-Worker role:
-Exit evidence:
-Blocked on:
-```
+### S1 — {short outcome}
+Outcome: When [actor/trigger], then [observable result].
+Must preserve:
+Must not:
+Depends on:
+Owns:
+Proof loop:
+Accepted when:
 
-## `progress.md`
-
-`progress.md` is the canonical live state. Only orchestrator-owned stages write it: the main orchestrator and `feature-integrator`. Workers never write it directly.
-
-```markdown
-# Feature Progress: {feature-slug}
-
-Status: PLANNING | READY | IN_PROGRESS | BLOCKED | COMPLETE | RETIRED
-Current wave: W1
-Last updated: YYYY-MM-DD
-Owner: feature-orchestrator
-
-## Graph Summary
-| Node | Title | Tier | Depends On | Parallel Group | Owner | Status |
-| --- | --- | --- | --- | --- | --- | --- |
-| S1 | Example behavior | T1 | none | W1-A | unassigned | PENDING |
-
-## Gate Progress
-| Node | RED | GREEN | REFACTOR | Repo Gate | Browser Gate | Boundary Gate | Evidence | Confidence |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| S1 | TODO | TODO | TODO | TODO | TODO | TODO | none | TBD |
-
-## Blockers
-| Node | Blocker | Required Decision Or Evidence |
-| --- | --- | --- |
-
-## Completed Evidence
-- None yet.
-```
-
-Allowed node statuses: `PENDING`, `IN_PROGRESS`, `VERIFYING`, `DONE`, `BLOCKED`, `SKIPPED`, `ALREADY_RESOLVED`.
-
-Allowed gate statuses: `TODO`, `IN_PROGRESS`, `DONE`, `SKIPPED`, `BLOCKED`.
-
-## `decisions.md`
-
-Record every user decision and every safe default that affects scope:
-
-```markdown
-# Decisions: {feature-slug}
-
-## Confirmed Decisions
-- YYYY-MM-DD: ...
-
-## Safe Defaults
-- ...
-
-## Open Questions
-- ...
-
-## Rejected Options
-- ...
-```
-
-## `verification.md`
-
-```markdown
-# Verification: {feature-slug}
-
-## Final Status
-PASS | PASS WITH RISKS | BLOCKED | FAIL
-
-## Requirement Audit
-| Requirement | Evidence | Result |
-| --- | --- | --- |
-
-## Evidence Table
-| Claim | Fresh evidence | Result | Remaining risk |
+## Accepted Evidence
+| Slice | Fresh evidence | Result | Remaining risk |
 | --- | --- | --- | --- |
 
-## Commands
-- ...
+## Blockers
+- None.
 
-## Runtime And Boundary Proof
-- ...
-
-## Skipped Checks
-- ...
-
-## Behavior Preservation
+## Final Proof
 - Previous intended behaviors:
-- Intentional behavior changes:
-- Evidence:
-- Confidence: 0-100%
-
-## Residual Risk
-- ...
+- Intentional changes:
+- Skipped checks and consequences:
+- Preservation confidence: TBD
 ```
+
+Allowed statuses: `PENDING`, `IN_PROGRESS`, `VERIFYING`, `DONE`, `BLOCKED`, `SKIPPED`, `ALREADY_RESOLVED`.
+
+## Slice Rules
+
+- A slice is independently completable and acceptable. A file, test, fixture, review pass, or implementation phase is not automatically a slice.
+- Keep serial steps that share context, files, or proof inside one slice.
+- Split only when each part can be independently accepted or the first completion unlocks parallel downstream work.
+- `Owns` names exclusive files and mutable resources, including schemas, lockfiles, generated outputs, test databases, deploy targets, or provider state.
+- `Accepted when` is one falsifiable command, browser flow, or boundary read-back, plus any risk-required checks.
+- Add risk fields only when relevant; do not make low-risk slices complete unused templates.
+
+## Dynamic Scheduling
+
+Do not store static parallel groups. At each scheduling point, derive each wave from current dependencies and conflicts:
+
+1. Select incomplete slices whose hard dependencies are accepted.
+2. Remove slices blocked by unresolved decisions or unsafe authority.
+3. Choose the largest useful set with disjoint files and mutable resources.
+4. Prefer slices that unblock the longest remaining dependency path.
+5. Leave unused worker capacity idle.
 
 ## Update Rules
 
-- Move nodes to `IN_PROGRESS` before worker launch.
-- Mark gates `DONE` only with exact fresh evidence from the current run.
-- Mark `DONE` only after all required gates pass or have accepted skip reasons.
-- Mark `BLOCKED` with the exact missing decision, unsafe shared state, or failing check.
-- Add newly discovered required work as a new graph node; do not silently expand active nodes.
-- Keep skipped work visible with the reason.
-- Do not let a worker recommendation, stale command, or expected outcome count as evidence.
+- Set a slice `IN_PROGRESS` before worker launch and keep its owner until accepted, blocked, or materially reassigned.
+- Mark `DONE` only after the coordinator independently verifies the required acceptance evidence.
+- Mark `BLOCKED` with the exact missing decision, unsafe shared state, authority, or failing check.
+- Keep skipped work visible with the reason and consequence.
+- Add newly discovered work as a slice only when it is independently completable.
+- Do not turn corrections, command mistakes, reviews, reports, or internal implementation steps into graph nodes.
+- Do not let a worker recommendation, stale command, expected outcome, or confidence count as evidence.

@@ -1,4 +1,4 @@
 interface:
   display_name: "Progress"
-  short_description: "Strict production progress protocol"
-  default_prompt: "Use $progress to discover the best improvement, coordinate active worktrees, get approval, execute, QA, and package formal plus plain-English summaries."
+  short_description: "Discover and approve the best next improvement"
+  default_prompt: "Use $progress to discover one high-value non-conflicting product improvement, get one approval, then hand one canonical plan to $feature-orchestrator for complete delivery."

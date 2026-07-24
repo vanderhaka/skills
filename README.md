@@ -68,7 +68,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `constructive-criticism` — maximum-effort verified critique of any work at any scale, producing a fix-ready report with an execution contract and a paste-ready handoff prompt.
 - `dashboard-ui-ux` — dense SaaS dashboard design and critique guidance with collapsible sidebars, card contrast, table tooling, chart interactions, and browser proof.
 - `fallow` — run read-only Fallow structural analysis for JS/TS reviews and report required evidence.
-- `feature-orchestrator` — end-to-end feature delivery orchestration through one canonical dependency graph and progress file, with intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages packaged as references.
+- `feature-orchestrator` — end-to-end feature delivery orchestration through one canonical dependency graph and plan file, with intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages packaged as references.
 - `grill-me` — interview the user about a plan or design until reaching shared understanding, with a docs mode that keeps `CONTEXT.md`, ADRs, and feature decision docs current as decisions resolve.
 - `git-repo-sync` — safely synchronize committed Git work between two computers through shared remotes.
 - `handoff` — write or resume concise project handoffs without overwriting repo conventions.

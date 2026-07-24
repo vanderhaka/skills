@@ -165,6 +165,106 @@ class PublicSafetyTests(unittest.TestCase):
         self.assertIsNotNone(pattern.search("api_key: abcdefghijklmnop"))
 
 
+class FeatureOrchestratorContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = ROOT / "skills" / ".curated" / "feature-orchestrator"
+        cls.skill = (cls.folder / "SKILL.md").read_text(encoding="utf-8")
+        cls.worker = (cls.folder / "references" / "worker-contract.md").read_text(
+            encoding="utf-8"
+        )
+        cls.graph = (cls.folder / "references" / "graph-and-progress.md").read_text(
+            encoding="utf-8"
+        )
+
+    def test_graph_drives_worker_allocation(self):
+        self.assertIn(
+            "The graph, not available agent capacity, determines worker count",
+            self.skill,
+        )
+        self.assertIn("Do not launch any subagent until", self.worker)
+        self.assertIn("each slice has at most one active worker", self.worker)
+        self.assertIn("Unused worker slots remain idle", self.worker)
+
+    def test_slice_owner_keeps_serial_steps(self):
+        self.assertIn(
+            "Serial steps that share context, files, or proof stay inside one slice",
+            self.skill,
+        )
+        self.assertIn("owns one slice end-to-end", self.worker)
+        self.assertIn("Do not reassign serial internal steps", self.worker)
+
+    def test_proof_loop_matches_work_type(self):
+        self.assertIn(
+            "Every slice needs a falsifiable completion check; not every slice needs RED",
+            self.skill,
+        )
+        self.assertIn("RED -> GREEN -> REFACTOR", self.worker)
+        self.assertIn("LOCK -> CHANGE -> VERIFY", self.worker)
+        self.assertIn("acceptance -> implement -> browser proof", self.worker)
+
+    def test_graph_contract_has_one_live_state_and_dynamic_waves(self):
+        self.assertIn("`plan.md` is the only required state file", self.graph)
+        self.assertNotIn("Parallel Group", self.graph)
+        self.assertNotIn("## `progress.md`", self.graph)
+        self.assertIn("derive each wave from current dependencies and conflicts", self.graph)
+
+    def test_outcome_evals_cover_known_failure_modes(self):
+        outcome_evals = (
+            self.folder / "references" / "outcome-evals.md"
+        ).read_text(encoding="utf-8")
+
+        for scenario in range(1, 10):
+            self.assertIn(f"### E{scenario}", outcome_evals)
+        self.assertIn("One serial foundation slice", outcome_evals)
+        self.assertIn("Spare agent capacity", outcome_evals)
+        self.assertIn("Execution mistake inside a slice", outcome_evals)
+
+
+class OrchestratorEcosystemContractTests(unittest.TestCase):
+    @staticmethod
+    def read(skill: str, relative: str = "SKILL.md") -> str:
+        return (
+            ROOT / "skills" / ".curated" / skill / relative
+        ).read_text(encoding="utf-8")
+
+    def test_progress_is_a_lean_pre_stage(self):
+        progress = self.read("progress")
+        progress_assets = ROOT / "skills" / ".curated" / "progress" / "assets" / "templates"
+
+        self.assertIn("one canonical `plan.md`", progress)
+        self.assertIn("dependency-ready, conflict-free", progress)
+        self.assertNotIn("Default maximum:", progress)
+        self.assertNotIn("RED -> GREEN -> REFACTOR ->", progress)
+        self.assertFalse((progress_assets / "progress.md").exists())
+        self.assertFalse((progress_assets / "execution-graph.md").exists())
+
+    def test_pre_stage_routing_uses_current_plan_contract(self):
+        feature = self.read("feature-orchestrator")
+        router = self.read("ask-james")
+        issue_fix = self.read("issue-fix-strategy")
+
+        self.assertIn("`progress`: product-target discovery", feature)
+        self.assertIn("canonical `plans/<feature-slug>/plan.md`", router)
+        self.assertIn("one canonical `plan.md`", issue_fix)
+        self.assertIn("independently completable slice", issue_fix)
+
+    def test_associated_skills_choose_proof_by_work_type(self):
+        safe_slice = self.read("safe-feature-slice")
+        plan_grill = self.read("tdd-plan-grill")
+
+        self.assertIn("not every slice needs RED", safe_slice)
+        self.assertIn("LOCK -> CHANGE -> VERIFY", safe_slice)
+        self.assertIn("Do not manufacture RED", plan_grill)
+
+    def test_associated_artifacts_are_optional(self):
+        grill = self.read("grill-me")
+        plan_grill = self.read("tdd-plan-grill")
+
+        self.assertIn("optional `decisions.md`", grill)
+        self.assertIn("`grill-review.md` is optional", plan_grill)
+
+
 class CapContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

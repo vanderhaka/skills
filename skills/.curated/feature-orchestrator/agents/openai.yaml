@@ -1,4 +1,4 @@
 interface:
   display_name: "Feature Orchestrator"
   short_description: "Ship features and issue sets via a graph"
-  default_prompt: "Use $feature-orchestrator to turn this feature or issue set into a tracked dependency graph, parallel worker waves, strict RGR gates, and fresh proof."
+  default_prompt: "Use $feature-orchestrator to turn this feature or issue set into independently completable slices, assign one end-to-end owner per ready conflict-free slice, choose proof that matches the work, and verify the complete outcome."

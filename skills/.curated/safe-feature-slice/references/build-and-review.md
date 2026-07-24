@@ -2,10 +2,15 @@
 
 ## Build
 
-1. Find or write a failing behavior test and confirm it fails for the intended reason.
+1. Select the proof loop before editing:
+   - bug, deterministic domain rule, parser, state transition, auth, permissions, or money: `RED -> GREEN -> REFACTOR`;
+   - existing behavior or refactor: `LOCK -> CHANGE -> VERIFY`;
+   - UI: acceptance -> implement -> real runtime proof;
+   - migration/provider: invariant or contract -> change -> boundary read-back;
+   - config/scaffold/docs: baseline or exact check -> change -> rerun.
 2. Implement the smallest coherent change in the canonical layer.
-3. Add unsafe-edge and prior-behavior regression checks.
-4. Refactor only while GREEN remains true.
+3. Add unsafe-edge and prior-behavior regression checks required by the risk.
+4. Refactor only while the selected proof remains green.
 5. Run focused then broader repo gates proportional to risk.
 6. Execute the runtime/boundary/migration gates from `verification-and-report.md`.
 

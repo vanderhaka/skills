@@ -2,40 +2,35 @@
 
 ## Purpose
 
-Challenge the canonical feature graph before code is written. This stage is adversarial about the plan, not the user.
+Reject an unsafe, incomplete, or over-engineered graph before workers launch.
 
 ## Workflow
 
-1. Read `plans/<feature-slug>/plan.md`, `progress.md`, and `decisions.md`. If `plan.md` does not exist, stop this stage and load [`graph-plan.md`](graph-plan.md) in-session before reviewing anything from memory.
-2. Inspect the relevant codebase surface; do not ask questions the repo can answer.
-3. Review the plan across:
-   - completeness against the feature brief
-   - node size and behavior clarity
-   - dependency graph correctness
-   - parallel safety and write boundaries
-   - risk tiers and unsafe outcomes
-   - RED/GREEN/REFACTOR strength
-   - repo/browser/boundary/migration gates
-   - exact fresh evidence required for each gate
-   - self-contained worker briefs and return evidence
-   - root-cause/debugging expectations for failure nodes
-   - final proof and behavior preservation confidence
-4. Ask focused plan-changing questions in rounds only when needed.
-5. Write `plans/<feature-slug>/grill-review.md` with the findings, required plan edits, and the verdict.
-6. Update `plan.md` and `progress.md` only after decisions are resolved or safe assumptions are recorded.
+1. Read `plan.md` and the relevant codebase surface. If `plan.md` is missing, run graph planning first.
+2. Check:
+   - every accepted outcome maps to a slice
+   - each slice is independently completable rather than a microstep
+   - serial same-owner steps remain together
+   - dependencies and shared-resource conflicts are correct
+   - the ready set contains no unresolved product decisions
+   - each proof loop matches the work type
+   - each acceptance check is falsifiable
+   - worker briefs can be self-contained
+   - final proof preserves previous behavior
+3. Edit the graph directly when repository evidence resolves a problem.
+4. Record only the verdict and unresolved risks in `plan.md`. Do not create a separate grill report unless audit requirements justify it.
 
 ## Verdicts
 
 - `PASS`: ready for worker launch.
-- `PASS WITH RISKS`: usable, with non-critical risks recorded.
-- `BLOCKED`: missing decisions or prerequisites prevent safe launch.
-- `FAIL`: graph is unsafe, too broad, unverifiable, or likely to cause shared-state collisions.
+- `PASS WITH RISKS`: executable with non-critical risks recorded.
+- `BLOCKED`: a missing decision, authority, or prerequisite prevents safe launch.
+- `FAIL`: the graph is unsafe, incomplete, unverifiable, or needlessly fragmented.
 
 ## Rules
 
-- Prefer concrete plan edits over vague warnings.
-- Do not let workers start on unresolved product decisions.
-- Do not accept parallel groups that share write files, migrations, package locks, test DBs, deploys, or git state.
-- Do not mark a plan ready if progress can be marked done without evidence.
-- Do not accept vague worker prompts that depend on hidden chat context.
-- Do not accept plans that let repeated failures continue as blind retries.
+- Reject slices that are merely contract, fixture, test, review, or report phases when one owner can complete them together.
+- Reject concurrent slices that share files, migrations, package locks, mutable databases, provider state, deploys, generated files, or git state.
+- Reject mandatory RED where another proof loop is more truthful.
+- Reject work invented to fill worker capacity.
+- Prefer concrete plan edits over warnings or extra documents.

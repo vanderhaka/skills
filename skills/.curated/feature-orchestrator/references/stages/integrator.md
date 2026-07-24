@@ -2,31 +2,32 @@
 
 ## Purpose
 
-Accept or reject worker outputs and advance the dependency graph. This stage is the only stage, besides the main orchestrator, that may update `progress.md`.
+Verify each completed slice once, update canonical state, and recompute the ready set.
 
 ## Workflow
 
-1. Read `plans/<feature-slug>/plan.md`, `progress.md`, and the relevant `agent-runs/*.md` from the same folder.
-2. For each worker report, run two review passes:
-   - Spec pass: assigned behavior, acceptance criteria, decisions, intentional behavior changes, and previous behavior preservation are satisfied.
-   - Quality pass: changed files stayed inside write boundaries, dependencies were satisfied before work began, tests are meaningful, contracts still fit, and no unrelated work was absorbed.
-3. Verify RED, GREEN, REFACTOR, and required gates have fresh evidence from this run.
-4. Verify browser/boundary/migration skips have explicit accepted reasons.
-5. Run integration checks when workers touched shared contracts, generated types, routes, schemas, or UI flows.
-6. Update `progress.md`:
-   - `DONE` only when evidence is accepted
-   - `BLOCKED` with exact blocker
-   - keep `IN_PROGRESS` or set `VERIFYING` when evidence is weak; a worker's `NEEDS ATTENTION` is a recommendation, not a node status
-7. Add newly discovered required work as new graph nodes.
-8. Recompute eligible next-wave nodes.
-9. Recommend or launch the next safe parallel wave when the main orchestrator requests it.
+1. Read `plan.md`, the worker report, and every changed file for the slice.
+2. Verify:
+   - the assigned outcome and preservation requirements
+   - accepted dependencies before work began
+   - exclusive file and mutable-resource ownership
+   - the selected proof loop and fresh acceptance evidence
+   - required browser, boundary, migration, or provider checks
+   - absence of unrelated work or unauthorized mutation
+3. Rerun the smallest authoritative acceptance check.
+4. Run broader integration checks only when the changed boundary requires them.
+5. Update the slice in `plan.md`:
+   - `DONE` only with accepted evidence
+   - `BLOCKED` with the exact blocker
+   - `IN_PROGRESS` or `VERIFYING` when evidence is incomplete
+6. Add a new slice only for newly discovered independently completable work.
+7. Recompute dependency-ready, conflict-free slices and continue.
 
 ## Rules
 
-- Do not trust a worker's `DONE` recommendation without checking evidence.
-- Do not merge outputs that collide on files or contracts without local integration proof.
-- Do not advance dependent nodes until prerequisite progress is accepted.
-- Reject worker reports that include unauthorized commits or pushes. If the user/repo workflow explicitly authorizes checkpoint commits, create one orchestrator-owned checkpoint before the next wave. Otherwise record an evidence checkpoint in `progress.md` and continue without git mutation.
-- Do not hide failed gates behind notes.
-- Do not accept a broad success claim when the evidence only proves a narrow path.
-- Do not treat stale command output, expected behavior, or confidence as proof.
+- A worker's recommendation is a claim, not proof.
+- Do not create separate review workers by default; coordinator verification is the integration boundary.
+- Do not reassign corrections or command mistakes. Return them to the same slice owner unless materially blocked.
+- Do not advance dependent slices until prerequisite evidence is accepted.
+- Do not hide failed or skipped checks.
+- Do not accept broad success from narrow evidence.

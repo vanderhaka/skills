@@ -2,56 +2,29 @@
 
 ## Purpose
 
-Clear the decisions that would make a feature graph unsafe or ambiguous. This stage feeds `feature-orchestrator`; it does not implement code.
-
-## Inputs
-
-- Feature request or existing `plans/<feature-slug>/`.
-- Current repo evidence, docs, schema, routes, tests, and nearby implementation.
-- Any user constraints about scope, rollout, risk, or verification.
+Resolve only decisions that would change scope, safety, ownership, or the dependency graph.
 
 ## Workflow
 
-1. Resolve or create `plans/<feature-slug>/decisions.md`.
-2. Read enough repo evidence to avoid asking questions the code can answer.
-3. Build a short decision map:
-   - actors and permissions
-   - data ownership and org/customer boundaries
-   - money, price, status, state transitions, destructive actions
-   - migration/backfill/live-data risk
-   - external contracts, webhooks, retries, idempotency
-   - customer-visible records, notifications, audit/manual review
-   - UX states, error states, empty states, and recovery paths
-4. Ask one material decision at a time when the answer could change scope or safety.
-5. For vague, novel, customer-facing, or design-heavy work, state the intended behavior or design direction before implementation. Record product-changing decisions; record routine safe defaults without turning them into extra interruptions.
-6. Record routine safe defaults without asking. Batch questions only for unresolved choices whose answers could materially change scope, risk, product behavior, or the graph.
-7. Record every answer and safe default in `decisions.md`.
+1. Read enough code, tests, schema, routes, and existing product evidence to avoid asking questions the repository answers.
+2. Record in `plan.md`:
+   - requested outcome
+   - previous intended behaviors
+   - intentional changes
+   - prohibited or unsafe outcomes
+   - out of scope
+   - material decisions, safe defaults, and blockers
+3. Check money, permissions, ownership, state transitions, destructive actions, migrations, live data, external contracts, notifications, and recovery only when relevant.
+4. Ask one material question when its answer could change scope or safety. Record routine safe defaults without interrupting the user.
+5. Create `decisions.md` only when material rationale will not stay concise in `plan.md`.
 
-## Output Shape
+## Exit
 
-```markdown
-# Decisions: {feature-slug}
-
-## Confirmed Decisions
-- YYYY-MM-DD: ...
-
-## Safe Defaults
-- ...
-
-## Open Questions
-- ...
-
-## Rejected Options
-- ...
-
-## Blocked Graph Nodes
-- S?: blocked until ...
-```
+Finish when every graph-changing decision is confirmed, safely defaulted, or attached to an exact blocked slice. Asking zero questions is valid.
 
 ## Rules
 
-- Do not ask questions that code, docs, tests, schema, or existing product copy can answer.
-- Do not batch decisions that affect money, permissions, ownership, state, destructive writes, migrations, external contracts, or operational risk.
+- Do not ask what code, docs, tests, schema, or product copy can answer.
 - Do not invent product decisions for workers.
-- Finish when every mapped decision is confirmed, safely defaulted, or recorded as an open question or blocked node. Asking zero questions is a valid outcome when repo evidence answers everything.
-- If the user asks not to be interrupted, record safe assumptions and mark unsafe nodes blocked for `feature-orchestrator`.
+- Do not expand a routine feature into a full risk questionnaire.
+- If the user asks not to be interrupted, make safe assumptions and block only the work that needs unsafe authority or a material decision.

@@ -14,13 +14,13 @@ Check whether the plan covers the full user-facing behavior:
 
 ## 2. Scope And Sizing
 
-Check whether the issues are sliced into safe units:
+Check whether the plan uses independently completable slices:
 
-- issues that touch too many files
+- slices that touch too many files or mutable resources
 - vague acceptance criteria that cannot turn into a clear test
-- issues so small they should merge into a neighbor
-- issue count that does not match the feature complexity
-- issues that try to do too much at once
+- file, fixture, test, review, or implementation phases that should stay inside one owner's slice
+- slices so small they should merge into a neighbor
+- slices that combine outcomes which can be independently accepted
 
 ## 3. Dependencies And Ordering
 
@@ -29,6 +29,7 @@ Check whether the planned sequence will actually work:
 - circular dependencies
 - missing scaffold issues for types, schemas, or shared primitives
 - supposedly parallel issues that touch the same files
+- static parallel groups that ignore the current dependency-ready set
 - hooks, components, or services scheduled before their foundations exist
 - integration work placed before cross-cutting concerns are ready
 
@@ -71,5 +72,5 @@ When turning these findings into questions:
 3. Lead with plan-changing questions.
 4. Group related questions instead of bouncing randomly across topics.
 5. Skip anything the plan already answers clearly.
-6. Keep a round to roughly 5-10 questions.
+6. Ask one material question at a time; group at most three only when the answers are independent.
 7. Follow up only when an answer is too thin to make the plan executable.

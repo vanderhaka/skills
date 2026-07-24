@@ -1,4 +1,4 @@
 interface:
   display_name: "TDD Plan Grill"
   short_description: "Stress-test a TDD plan before coding"
-  default_prompt: "Use $tdd-plan-grill to challenge plans/example-tdd/ before implementation starts."
+  default_prompt: "Use $tdd-plan-grill to harden this existing plan without creating duplicate state; verify slice boundaries, dependencies, conflicts, and proof choice, then update the canonical plan."

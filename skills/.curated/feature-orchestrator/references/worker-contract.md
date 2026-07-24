@@ -2,150 +2,92 @@
 
 Use this reference before launching implementation workers.
 
+## Allocation Gate
+
+- Do not launch any subagent until `plan.md` contains the canonical graph and Plan grill has recorded `PASS` or `PASS WITH RISKS`.
+- Each active worker owns exactly one slice, and each slice has at most one active worker.
+- Count dependency-ready, conflict-free slices, not available agents. Unused worker slots remain idle.
+- The same worker owns one slice end-to-end. Serial contract, fixture, implementation, correction, and proof steps stay with that owner.
+- Do not create discovery, audit, review, documentation, or verification lanes merely to increase parallelism.
+
 ## Launch Rule
 
 Launch a worker only when:
 
-- The node's dependencies are `DONE`, `SKIPPED` with accepted reason, or not required.
-- The node has one clear `When X, then Y` behavior or is explicitly a scaffold/refactor/verification node.
-- Write boundaries are disjoint from every other active worker.
-- Shared-state risks are absent or intentionally single-threaded.
-- Product/business decisions needed for the node are resolved.
+- The slice's dependencies are accepted or not required.
+- The slice has one observable outcome and one falsifiable acceptance check.
+- Its files and mutable resources are disjoint from every other active slice.
+- Required product decisions are resolved.
+- A worker will reduce elapsed time or own implementation that the coordinator should not absorb locally.
 
-Model routing: obey the active environment's current routing policy. When the user explicitly invokes `sonnet-handoff` in a verified Claude/Fable runtime, this brief serves as that node's Coding Contract. In every runtime it carries the same safety levers: allowed write scope, must-not-touch list, self-contained context, required report, and independent orchestrator verification.
+Do not reassign serial internal steps. Reassignment is justified only when the owner is blocked or unavailable, the scope materially changes, or a completed slice has unlocked a genuinely independent downstream slice.
 
-The worker prompt must be self-contained. Include only the context the worker needs, but include enough that it can succeed without relying on the main chat history.
+Model routing obeys the active environment's current policy. The prompt must be self-contained without copying unrelated plan ceremony.
 
-## Worker Execution Rules
+## Proof Loop
 
-The worker owns the node implementation and evidence; the orchestrator owns integration and `progress.md`.
+Every slice needs a falsifiable completion check. Choose one loop:
 
-Before starting the required loop:
+- Bug, deterministic domain rule, parser, state transition, auth, permissions, or money: `RED -> GREEN -> REFACTOR`.
+- Existing behavior or refactor: `LOCK -> CHANGE -> VERIFY`.
+- UI or interaction: `acceptance -> implement -> browser proof`, plus focused logic tests where useful.
+- Schema or migration: `invariant/dry run -> apply safely -> verify data and rollback boundary`.
+- External provider: `contract/sandbox -> implement -> provider read-back`.
+- Config or scaffolding: `baseline build/smoke -> minimal change -> rerun`.
+- Documentation only: exact content and link checks; do not manufacture RED.
 
-- Confirm dependencies are satisfied and write boundaries are clear.
-- If another worker owns the same files or shared mutable state, stop and report `BLOCKED`.
-- If the node starts from a bug, test failure, build failure, or unexpected behavior, reproduce it and write the root cause or current evidence-backed hypothesis before changing code.
+RED is required only when a pre-change failing behavior check provides real signal. If behavior already exists, lock it with characterization evidence instead of inventing a fake failure.
 
-During and after the required loop:
+## Worker Rules
 
-- Do not edit `progress.md`.
-- Do not spawn child agents or nested agent processes.
-- Do not commit, push, or run any git mutation; the orchestrator owns git.
-- Do not revert unrelated changes.
-- Do not weaken assertions, mock the dangerous part, or widen scope with bonus fixes.
-- Do not mark the node `DONE` in `progress.md`; in the report, recommend `DONE`, `BLOCKED`, or `NEEDS ATTENTION` with evidence.
-- Do not stack fixes on top of failed fixes. If the same error or failed fix repeats twice, stop, research current official docs or reputable current sources, then apply one evidence-backed fix and report the reasoning.
-- Do not use old output, expectations, or confidence as proof. Evidence must come from commands, browser checks, or boundary checks run for this node attempt.
+- Confirm dependencies, ownership, and the selected proof loop before editing.
+- Stop and report `BLOCKED` if another active slice owns the same files or mutable resource.
+- For a bug or failure, reproduce it and state the root cause or current evidence-backed hypothesis before changing code.
+- Do not edit `plan.md` or other canonical state.
+- Do not spawn child agents, commit, push, deploy, revert unrelated changes, or widen scope.
+- If an execution command is wrong, correct it once within the same slice; do not create a node or handoff.
+- If the same error or failed fix repeats twice, stop blind retries, research current authoritative sources, then make one evidence-backed attempt.
+- Fresh commands, browser checks, or boundary read-backs are evidence. Memory and confidence are not.
 
-## Worker Brief Template
+## Worker Brief
 
 ```text
-You are implementing one graph node for a tracked feature flow.
-You are not alone in the codebase. Do not revert unrelated changes.
-Do not edit progress.md. Write your report to agent-runs/{node}-{attempt}.md or return it to the orchestrator.
-Do not spawn child agents or nested agent processes.
-Do not commit, push, or run any git mutation; the orchestrator owns git.
+You own one delivery slice end-to-end. You are not alone in the codebase.
+Do not edit canonical plan state, spawn child agents, commit, push, deploy,
+revert unrelated changes, or widen scope.
 
 Feature:
-Core invariant:
-Previous intended behaviors:
-Intentional behavior changes:
-
-Node:
-Specific goal:
-Tier:
-Actor/trigger:
-Behavior to test:
-Acceptance criteria:
-Regression guards:
-Unsafe outcomes:
-Dependencies already satisfied:
-
-Allowed write scope:
-Must not touch:
-Shared-state risks:
-
-Required loop:
-1. RED - write/locate failing behavior test and prove it fails for the intended reason.
-2. GREEN - smallest code change to pass.
-3. REFACTOR - only safe cleanup after green.
-4. Repo Gate - targeted tests plus typecheck/lint/build as required.
-5. Browser Gate - required for user-visible work; use the browser tooling the active environment provides (in-app browser, browser MCP/extension, or Playwright).
-6. Boundary/Migration Gate - run integration, DB, API, filesystem, third-party, auth, or non-destructive migration proof when required.
-
-Debugging standard:
-- If a bug, test failure, build failure, or unexpected behavior appears, find and state the root cause or current evidence-backed hypothesis before changing code.
-- If the same error or failed fix repeats twice, stop blind retries and research current official docs or reputable current sources before trying another fix.
-
-External docs:
-- Use Context7/current official docs before coding if this node touches third-party APIs, frameworks, SDKs, cloud services, or standards where current behavior matters.
+Slice:
+Outcome: When [actor/trigger], then [observable result].
+Must preserve:
+Must not:
+Dependencies satisfied:
+Owns:
+Shared-resource conflicts:
+Proof loop:
+Accepted when:
 
 Return:
 - Files changed
 - Root cause or reason no debugging was needed
-- Failed attempts, if any
-- RED evidence
-- GREEN evidence
-- REFACTOR summary or skipped reason
-- Repo gate commands/results
-- Browser/boundary/migration evidence or skipped reason
-- Previous behaviors preserved and evidence
+- Acceptance evidence and exact result
+- Previous behaviors checked
+- Failed attempts or skipped checks
 - Residual risk
 - Recommendation: DONE | BLOCKED | NEEDS ATTENTION
 ```
 
-## Report Format
-
-```markdown
-# Agent Run: {node} {attempt}
-
-Status: DONE | BLOCKED | NEEDS ATTENTION
-Worker:
-Started:
-Completed:
-
-## Scope
-- Node:
-- Allowed write scope:
-- Files changed:
-
-## RGR Evidence
-- RED:
-- GREEN:
-- REFACTOR:
-
-## Root Cause / Investigation
-- Root cause or hypothesis:
-- Failed attempts:
-
-## Gates
-- Repo Gate:
-- Browser Gate:
-- Boundary/Migration Gate:
-
-## Behavior Preservation
-- Previous intended behaviors checked:
-- Evidence:
-- Confidence:
-
-## Residual Risk
-- ...
-
-## Handoff Notes
-- ...
-
-## Recommendation
-DONE | BLOCKED | NEEDS ATTENTION
-```
+Return the report directly. Write `agent-runs/{slice}-{attempt}.md` only when multi-session continuity, auditability, or repository rules require a durable report.
 
 ## Integration Rule
 
-The orchestrator must verify the report before accepting it:
+The coordinator verifies a completed slice once before accepting it:
 
-- Spec pass: node behavior, acceptance criteria, decisions, intentional changes, and previous behavior preservation are satisfied.
-- Quality pass: changed files match the write scope, tests are meaningful, contracts still fit, and the node did not absorb unrelated work.
-- No required gate is missing.
-- Skipped gates have explicit reasons.
-- Any newly discovered required work becomes a new graph node.
+- The observable outcome and preservation requirements are satisfied.
+- Dependencies were accepted before work started.
+- Changed files and mutable resources stayed inside ownership.
+- The selected proof loop matched the work and has fresh evidence.
+- Required browser, boundary, migration, or provider checks ran, or their skip consequence is explicit.
+- No unrelated work, unauthorized mutation, or unsupported completion claim was absorbed.
 
-Independently audit changed files against the allowed write scope, read every changed file in full, and re-run gate commands; the worker's report is a claim, not evidence. Follow the active environment's implementation/delegation policy for any correction. Do not infer authority for coordinator micro-edits or provider-specific re-dispatch from this contract.
+Rerun the smallest authoritative acceptance check and inspect the changed files. A worker report is a claim, not proof. Add a graph slice only for newly discovered independently completable work, not for corrections, command mistakes, review steps, or report writing.

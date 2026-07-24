@@ -2,7 +2,7 @@
 
 ## What This Skill Does
 
-`feature-orchestrator` is the front door for delivering a whole feature or broad multi-slice fix. It owns one canonical dependency graph, one progress file, worker waves, integration, and final proof.
+`feature-orchestrator` is the front door for delivering a whole feature or broad multi-slice fix. It owns one lean dependency graph, assigns one end-to-end owner per ready conflict-free slice, and verifies the complete outcome.
 
 ## Use It When
 
@@ -10,31 +10,31 @@
 - The user has issue-fix-strategy triage, review findings, logs, UX complaints, or another messy issue source and wants the accepted fixes delivered.
 - Work spans multiple slices or agents.
 - Parallel execution would help, but write boundaries need control.
-- TDD/Red-Green-Refactor discipline and proof gates matter.
+- Proof must match the work: TDD for deterministic behavior, browser proof for UI, boundary read-back for integrations, and lighter checks for config or documentation.
 - The request says to keep going until the feature is complete.
+
+Use `progress` first when the product target still needs discovery, active-work conflict checks, and one approval. Use `issue-fix-strategy` first when the target is a messy issue set that still needs triage.
 
 ## How It Works
 
-The skill creates or reuses `plans/<feature-slug>/`. If the request starts as a messy issue set, it uses `issue-fix-strategy` as chat-only intake first, then records accepted issue IDs, priorities, fix waves, decisions, graph nodes, worker waves, verification, and final proof in the canonical folder.
+The skill creates or reuses `plans/<feature-slug>/plan.md` as the only required state file. If the request starts as a messy issue set, it uses `issue-fix-strategy` as chat-only intake first, then records accepted outcomes, dependencies, ownership, live status, and evidence in that plan.
 
 The six pipeline stages are packaged inside this skill as references under `references/stages/` — there is one dispatcher (`SKILL.md`) and one reference file per stage, loaded and executed in-session rather than invoked as separate skills:
 
-- `references/stages/intake-grill.md` - clear decisions and write `decisions.md`.
-- `references/stages/graph-plan.md` - create or update `plan.md` and `progress.md`.
+- `references/stages/intake-grill.md` - resolve only graph-changing decisions.
+- `references/stages/graph-plan.md` - create independently completable slices in `plan.md`.
 - `references/stages/plan-grill.md` - stress-test the graph before worker launch.
 - `references/worker-contract.md` - the single worker contract; assemble worker briefs from it.
-- `references/stages/integrator.md` - verify worker reports, update `progress.md`, and advance waves.
-- `references/stages/proof.md` - run final requirement-level proof and write `verification.md`.
+- `references/stages/integrator.md` - verify each completed slice once, update `plan.md`, and recompute the ready set.
+- `references/stages/proof.md` - run final requirement-level proof.
+- `references/outcome-evals.md` - regression scenarios for ownership, scheduling, proof choice, and proportionality.
 
-`issue-fix-strategy` remains a separate skill for chat-only triage of messy issue sources before graph planning.
+`progress` remains the product-target discovery and approval pre-stage. `issue-fix-strategy` remains the chat-only triage pre-stage for messy issue sources.
 
 ## What You Get
 
-- `plan.md`.
-- `progress.md`.
-- `decisions.md`.
-- `verification.md`.
-- Worker reports under `agent-runs/`.
+- One canonical `plan.md`.
+- Optional decision, verification, or worker-report artifacts only when risk or continuity justifies them.
 - Final summary with confidence and residual risk.
 
 ## Not For

@@ -2,7 +2,7 @@
 
 Use this reference after a push in plain, `only`, `cleanup`, or `release` mode, and for an explicit `watch` target. Plain, `only`, and `cleanup` perform one current-status check; `release` and `watch` may wait. Skip it for an explicit no-push/local-only run.
 
-Mode gate: `cap watch`, plain, `only`, and `cleanup` are observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. A pushing mode does not gain recovery authority merely because it loaded this reference. The recovery loop below runs only in `cap release` or another mode whose current request explicitly authorizes deployment-recovery commits and push.
+Mode gate: release-sensitive plain, `only`, or `cleanup` runs are observation-only; `cap watch` is also observation-only. On `Error` or `Canceled`, collect the deployment identifier and failure evidence, recommend the next action, and stop without editing, committing, or pushing. A pushing mode does not gain recovery authority merely because it loaded this reference. The recovery loop below runs only in `cap release` or another mode whose current request explicitly authorizes deployment-recovery commits and push.
 
 ## When to Watch
 

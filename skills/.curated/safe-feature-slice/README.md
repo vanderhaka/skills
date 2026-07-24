@@ -14,7 +14,7 @@
 
 ## How It Works
 
-The skill creates or updates a thin-slice plan for broad work, identifies invariants and unsafe outcomes, asks only material questions, executes eligible slices, uses Red-Green-Refactor discipline, and requires verification evidence before marking progress. In `plan-only` mode it stops after writing the plan artifact instead of executing slices — see `references/plan-only-mode.md` for the full artifact format, decomposition rules, and existing-plan review flow.
+The skill creates or updates a thin-slice plan for broad work, identifies invariants and unsafe outcomes, asks only material questions, executes eligible slices, chooses proof by work type, and requires verification evidence before marking progress. Bugs and deterministic risk rules use Red-Green-Refactor; refactors, UI, configuration, migrations, providers, and docs use their truthful characterization, runtime, baseline, invariant, or exact-check loop. In `plan-only` mode it stops after writing the plan artifact instead of executing slices.
 
 ## What You Get
 
@@ -27,7 +27,7 @@ The skill creates or updates a thin-slice plan for broad work, identifies invari
 
 ## Not For
 
-Use `feature-orchestrator` for whole-feature dependency-graph execution with canonical progress and worker waves.
+Use `feature-orchestrator` for whole-feature execution with one canonical plan and graph-derived worker waves.
 
 ## Install
 

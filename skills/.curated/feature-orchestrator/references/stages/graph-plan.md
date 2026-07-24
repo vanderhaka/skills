@@ -2,43 +2,37 @@
 
 ## Purpose
 
-Convert a feature brief and decisions into one executable dependency graph for `feature-orchestrator`.
+Convert the accepted outcome into independently completable delivery slices.
 
 ## Required Reads
 
-- `plans/<feature-slug>/decisions.md` if present.
-- Relevant repo docs, schema, routes/actions, services, UI entry points, tests, migrations, and external adapters.
-- `feature-orchestrator/references/graph-and-progress.md`.
+- Relevant repository instructions, code, tests, contracts, and existing feature state.
+- `references/graph-and-progress.md`.
+- `decisions.md` only when it exists.
 
 ## Workflow
 
-1. Resolve `plans/<feature-slug>/`.
-2. Create or update `plan.md` and `progress.md`; do not create competing `*-tdd` or `*-stepwise` plans for the same feature.
-3. Define the working brief: feature, actors, invariant, previous intended behaviors, intentional changes, unsafe outcomes, evidence, assumptions, out of scope.
-4. Decompose into graph nodes.
-5. For each node, require:
-   - one primary actor/trigger
-   - one behavior as `When X, then Y`, unless the node is scaffold/refactor/verification/ops
-   - invariant protected
-   - intentional changes and previous behaviors preserved
-   - unsafe outcomes
-   - expected files and write boundaries
-   - dependencies
-   - RED/GREEN/REFACTOR plan
-   - repo, browser, boundary, and migration gates
-   - exact evidence expected for each required gate
-   - worker role and exit evidence
-6. Classify nodes as `blocking`, `parallel-safe`, `single-threaded`, `decision-needed`, or `unsafe-live`.
-7. Build dependency waves and parallel groups.
-8. Seed `progress.md` with every node and gate set to `TODO`/`PENDING`.
+1. Create or update `plans/<feature-slug>/plan.md`; do not create competing plans for the same feature.
+2. Record the outcome, previous behaviors, intentional changes, prohibited outcomes, material decisions, and out of scope.
+3. Map every accepted requirement or issue to at least one slice.
+4. Give each slice the seven-line outcome card:
+   - Outcome
+   - Must preserve
+   - Must not
+   - Depends on
+   - Owns
+   - Proof loop
+   - Accepted when
+5. Keep serial contract, fixture, implementation, correction, and proof steps inside the same slice when they share context or ownership.
+6. Split only when each part can be independently accepted or a completed part unlocks parallel downstream work.
+7. Record hard dependencies and shared-resource conflicts. Do not assign static waves.
+8. Ensure the first ready conflict-free set is executable and every blocked slice names its blocker.
 
 ## Rules
 
-- Split nodes that combine multiple actors, state transitions, boundaries, or unrelated file surfaces.
-- Treat migrations, package locks, git operations, deploys, and shared mutable test DBs as single-threaded.
-- Include non-destructive migration execution as a gate when project rules require it.
-- Mark destructive/live-data work blocked until explicitly approved.
-- The graph is not ready until the first wave is unblocked and every blocked node names its blocker.
-- Worker roles must be self-contained enough to launch: goal, context, allowed write scope, forbidden scope, dependencies, shared-state risks, required gates, and return evidence.
-- For bug/failure nodes, include a root-cause/debugging expectation instead of letting the worker stack guesses.
-- When the plan is seeded by `issue-fix-strategy` or `code-review` output, record the originating issue ID(s) (`I1`, `I2`, ...) on each node and ensure every accepted issue maps to at least one node.
+- A file, test, fixture, review, report, or implementation phase is not automatically a slice.
+- Migrations, package locks, git operations, deploys, generated files, provider state, and shared mutable test databases are conflicts unless explicitly isolated.
+- Destructive or live work remains blocked until separately authorized.
+- For failures, require root-cause evidence before fixes.
+- For third-party behavior, require current authoritative documentation.
+- Prefer the smallest graph that preserves every accepted outcome.
