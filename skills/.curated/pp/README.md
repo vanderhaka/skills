@@ -1,13 +1,15 @@
 # Pp
 
-$pp creates or improves a copy-paste prompt for Codex, ChatGPT, or GPT-5.6. It helps express the outcome, context, constraints, authority, verification, and handoff clearly without carrying out the resulting task itself.
+`pp` creates or improves a copy-paste prompt for Codex, ChatGPT, Claude, or the API. It helps express the outcome, context, constraints, authority, verification, and handoff clearly without carrying out the resulting task itself.
 
 Use it when you want a strong new-task brief, a prompt review, or a reliable prompt for research, coding, drafting, or an API agent.
 
+Invoke it by name: `$pp` in Codex, `/pp` in Claude Code.
+
 Example:
 
-    $pp Create a Codex prompt to audit our checkout flow. It must be read-only, inspect the rendered UI, and give developer-ready findings.
+    /pp Create a Codex prompt to audit our checkout flow. It must be read-only, inspect the rendered UI, and give developer-ready findings.
 
-The skill is explicit-only. Invoke it when you need prompt authoring; normal task requests should still be executed directly.
+The skill is explicit-only, and its description says so on both surfaces — Codex enforces this through `policy.allow_implicit_invocation`, Claude Code only through the description text, because it reads no invocation-policy field. Invoke it when you need prompt authoring; normal task requests should still be executed directly.
 
-For a safe evidence-to-fix workflow, use $prompt-read first and $prompt-action only after you select verified findings and grant change authority.
+For a safe evidence-to-fix workflow, use `prompt-read` first and `prompt-action` only after you select verified findings and ask for the change.

@@ -1,22 +1,19 @@
 ---
 name: pp
-description: Create, repair, or critique a copy-paste prompt for Codex, ChatGPT, or GPT-5.6. Use prompt-read for evidence-only work and prompt-action to revalidate and fix a reported problem. Do not perform the underlying task.
+description: Write, improve, or critique a copy-paste prompt for another AI model or agent — Codex, ChatGPT, Claude, GPT-5.x, or an API or agent system prompt — including task briefs, research prompts, drafting prompts, and handoff prompts. Use only when the user invokes this skill by name, or explicitly asks for a prompt, a task brief, or a review of a prompt they drafted. A request to do the underlying work is not a request for this skill; do that work directly instead.
 ---
 
 # PP
 
 ## Purpose
 
-Turn a user's intent, notes, draft prompt, or task context into a concise, high-leverage prompt for GPT-5.6 in Codex, ChatGPT, or the API. This is a prompt-authoring skill: produce the prompt and explain material assumptions; do not begin the work described by that prompt.
+Turn a user's intent, notes, draft prompt, or task context into a concise, high-leverage prompt for a current frontier model in Codex, ChatGPT, Claude, or the API. This is a prompt-authoring skill: produce the prompt and explain material assumptions; do not begin the work described by that prompt.
 
 Use the fewest instructions that make the intended outcome, boundaries, and proof unambiguous. Prescribe process only when it protects a requirement, approval boundary, or verifiable outcome.
 
 ## Lifecycle routing
 
-- Use $prompt-read for a strictly read-only investigation, audit, diagnosis, or research workflow. It produces evidence and stable finding IDs, not changes.
-- Use $prompt-action to revalidate supplied evidence and carry out a scoped fix. It accepts concrete plain-language evidence and does not require pre-created finding IDs.
-
-Use the read stage when discovery is broad or uncertain. Use the action stage when the user has a concrete reported problem and wants it completed. Evidence is not authorization for deployments, data changes, provider mutations, or other external writes.
+If the user wants the work done rather than a prompt written, hand off: `prompt-read` for a strictly read-only investigation, `prompt-action` for a scoped fix. If neither is installed, do the equivalent work inline under the same constraints and say so — never tell the user to invoke a skill they do not have.
 
 ## Intake
 
@@ -44,7 +41,7 @@ Use these sections when useful:
 4. Constraints and authority
 5. Work to do
 6. Verification and definition of done
-7. Final response
+7. Output contract
 
 - Lead with a concrete outcome, not generic role-play.
 - Name the source of truth and require inspection before claims.
@@ -52,14 +49,15 @@ Use these sections when useful:
 - State what must not be changed, invented, deleted, committed, deployed, or sent externally.
 - Specify approval gates for irreversible or external actions.
 - Request a direct final report with outcome, evidence, changed files or decisions, and unresolved risks.
-- Do not request hidden chain-of-thought. Ask for the result, assumptions, concise rationale, and evidence.
+- Specify the exact output shape: format, required fields, ordering, length, and what to leave out.
+- Do not ask a model to reveal its internal reasoning tokens; they are not retrievable. If a rationale is needed, ask for a brief stated rationale in the answer, or set the API reasoning summary parameter.
 - Avoid fake precision. Do not prescribe commands, libraries, agents, or long checklists unless they preserve behaviour, control risk, or meet a stated standard.
 
 ## Target-specific guidance
 
 For a Codex task prompt, specify the workspace or repository, whether changes are authorized, required verification, and the final delivery shape. For UI work, require fresh rendered proof; for production work, separate local verification from deployment and live proof.
 
-For an API or agent prompt, separate durable developer instructions from task-specific user input. Use Sol for difficult reasoning or quality-first work, Terra for balanced work, and Luna for bounded cost-sensitive work. Start at medium reasoning unless a measured evaluation supports another setting. For repeated workloads, keep stable instructions and reference material at the beginning so prompt caching can help. Use structured outputs when the response must be machine-readable.
+For an API or agent prompt, separate durable developer instructions from task-specific user input. Pick the tier by difficulty: Sol for hard reasoning or quality-first work, Terra for balanced work, Luna for bounded cost-sensitive work. Sol, Terra, and Luna are durable capability tiers that advance across generations; when naming a model in an API prompt or snippet, write the current API identifier for the tier (for the GPT-5.6 generation, `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`), not the bare tier name. Leave reasoning effort at its default unless you have measured a reason to change it; effort spans `none` through `max`, so when tuning, test one level lower before reaching higher, and treat effort as a tuning knob rather than the primary way to recover quality. For repeated workloads, keep stable instructions and reference material at the beginning so prompt caching can help. Use structured outputs when the response must be machine-readable.
 
 For research prompts, name the question, time horizon, source-quality bar, required citations, and what counts as an answer versus an inference. For drafting prompts, name audience, purpose, voice, length, required facts, prohibited claims, and format.
 
@@ -67,20 +65,22 @@ For research prompts, name the question, time horizon, source-quality bar, requi
 
 ### Create
 
+Trigger: no existing prompt is supplied.
+
 Return one sentence describing the assumption or target, then one copy-paste-ready prompt. Add a brief why-this-works note only when it explains a non-obvious safety, scope, or proof choice.
 
 ### Improve an existing prompt
+
+Trigger: an existing prompt is supplied and a change to it is wanted.
 
 List up to five material weaknesses, then provide a rewritten prompt. Preserve intentional user language and constraints unless they conflict.
 
 ### Critique only
 
-Do not rewrite unless asked. Identify the smallest changes that materially improve outcome reliability, cost, safety, or verification.
+Trigger: an existing prompt is supplied and the user asked only to evaluate it, not to rewrite it.
 
-## Quality check
-
-Before returning, confirm the prompt states the desired end state, material context, scope, authority, preservation requirements, proof, and final response shape. Remove sections that do not add useful direction.
+Do not rewrite unless asked. Identify up to five of the smallest changes that materially improve outcome reliability, cost, safety, or verification.
 
 ## Output style
 
-Be practical and compact. Default to one best prompt, not a menu of near-duplicates. Offer a shorter variant only when it serves a distinct use.
+Be practical and compact. Emit the prompt in a single fenced code block so its boundaries are unambiguous; inside it, wrap any pasted code, logs, or source text in labelled delimiters that separate it from the instructions. Default to one best prompt, not a menu of near-duplicates. Offer a shorter variant only when it serves a distinct use.
