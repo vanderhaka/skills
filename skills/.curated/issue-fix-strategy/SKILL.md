@@ -234,7 +234,8 @@ Also viable:
 
 ## Output Scaling
 
-- 10 issues or fewer: use the full per-issue template for every issue.
+- 3 issues or fewer, none touching a risky surface: drop the `E2E Audit Intake` section entirely and keep each issue to what the issue is, why it matters, the fix direction, what must not regress, and the proof. A cosmetic page-title bug does not need a six-line regression contract with actor and postcondition — matching ceremony to a trivial issue reads as padding and buries the one issue that does matter. Scale back up the moment any issue touches money, permissions, ownership, destructive actions, migrations, integrations, or customer-visible records.
+- 4 to 10 issues: use the full per-issue template for every issue.
 - More than 10 issues: keep the full template for P0 and P1 issues only. Summarize P2 and P3 issues in one compact table — `ID | Priority + reason | Issue | Fix direction | Preserve | Proof | Routing` — and expand a P2/P3 issue to the full template only when its fix is risky, counterintuitive, or decision-blocked.
 - Compacting never deletes triage judgement or proof: every priority still needs a reason, and every compacted issue keeps its preservation target, proof requirement, routing, and stable ID.
 - When compacting a UI/UX/E2E report, retain the `UX-E2E-###` to `I#` crosswalk and E2E regression contract for every accepted item, even when its prose is condensed.

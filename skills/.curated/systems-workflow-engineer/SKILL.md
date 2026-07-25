@@ -41,7 +41,9 @@ Three rules hold at every depth tier and in every mode:
 - Never let a decision live only in prose, a commit message, or this conversation. `contract.md` holds the register.
 - Never mark a decision `RESOLVED` on your own authority. Only the user resolves, and only by affirmatively saying something you can quote. Their silence on a constraint is not an answer — reading "they never mentioned expiry, so nothing expires" as `RESOLVED` is the same omission this section bans, just better dressed. When the evidence is silence, the status is `ASSUMED`.
 
-Read [references/contract-and-coverage.md](references/contract-and-coverage.md) for the register schema, the decision lifecycle, and the recurring seams where decisions hide.
+Two ledgers make this checkable rather than aspirational, and neither is optional at any depth: the **decision register** (every `DEC-*`) and the **seam ledger** (a row for each of the thirteen seams where decisions hide, marked `SWEPT` with its decisions or `NOT_APPLICABLE` with a specific reason). A seam with no row is unswept, not inapplicable. Prose reminders get skipped on long runs; a table with required rows does not — which is exactly why the twelve-dimension ledger has never been the thing that goes missing.
+
+Read [references/contract-and-coverage.md](references/contract-and-coverage.md) for the register schema, the decision lifecycle, and the seam ledger.
 
 ## Maintain one canonical workspace
 
@@ -99,7 +101,7 @@ Render every entity state machine as a Mermaid state diagram in `domain.md` (`co
 
 Make requirements atomic and testable. Trace each requirement and invariant to its flows, states, evidence, implementation owner, tests, and proof. In `DESIGN`, unbuilt behaviour remains `MISSING`; a plan is not evidence. In `DIAGNOSE` and `REPAIR`, preserve conflicts between intended and observed behaviour as `CONTRADICTED` until resolved.
 
-**Exit:** every in-scope requirement has exactly one accountable implementation owner or an accepted deferral, plus a defined proof method; every requirement whose shape depends on a decision cites that `DEC-*`; no `OPEN` decision blocks an in-scope requirement without a named blocker; and the cross-reference check passes.
+**Exit:** every in-scope requirement has exactly one accountable implementation owner or an accepted deferral, plus a defined proof method; every requirement whose shape depends on a decision cites that `DEC-*`; the seam ledger carries a row for all thirteen seams; no `OPEN` decision blocks an in-scope requirement without a named blocker; and the cross-reference check passes.
 
 ### 5. Produce the dependency graph and builder packets
 

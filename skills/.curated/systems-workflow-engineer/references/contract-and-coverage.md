@@ -92,23 +92,35 @@ Statuses:
 
 An `ASSUMED` decision never silently becomes `RESOLVED` through time, repetition, or implementation. Building on an assumption does not confirm it.
 
-### Where decisions hide
+### Where decisions hide — the seam ledger
 
-Requirements are easy to enumerate because someone asks for them. Decisions go missing because nobody asks. Sweep these seams explicitly — most missed decisions in system work sit in one of them:
+Requirements are easy to enumerate because someone asks for them. Decisions go missing because nobody asks.
 
-- **Authority:** who may do this, who may undo it, what an admin can do that an owner cannot, what happens to a record when its owner leaves.
-- **Money:** rounding direction, currency and precision, who absorbs fees, tax inclusivity, partial payments, over-payment, what a refund does to the original record, and whether partially-delivered value is refundable.
-- **Prepaid value and dormancy:** whether credits, sessions, or balances bought upfront expire, what happens to the money when they do, and whether the entitlement can be transferred to another person or account. Prepaid value that quietly never expires is a decision; so is one that quietly does.
-- **Time:** timezone of record, what "a day" means at a boundary, expiry versus grace period, whether a deadline is inclusive.
-- **Identity and duplication:** what makes two records the same thing, whether duplicates are prevented or merged, what a retry means when the first attempt half-succeeded. Check human duplication as well as machine duplication — an operator marking the same thing done twice is as real as a webhook arriving twice, and is usually the one nobody models.
-- **Deletion and retention:** soft or hard, what cascades, what survives for legal or audit reasons, what a user export must contain.
-- **Failure posture:** fail open or closed, retry or surface, partial success or all-or-nothing, who is told and how quickly.
-- **Concurrency:** who wins a simultaneous edit, whether stale writes are rejected or merged.
-- **Visibility:** what each actor can see about others, what appears in audit history, what a notification reveals.
-- **State edges:** whether a terminal state can be reopened, what happens to work in flight when a parent is cancelled, and whether rescheduling is a distinct path from cancel-and-rebook — they usually differ in who pays.
-- **Scope edges:** what the system deliberately will not do, and what a user will therefore do manually.
+Prose reminders do not survive a long run. Thirteen seams follow, and `contract.md` must carry a **seam ledger** with one row for every one of them — the same discipline as the twelve-dimension ledger, and for the same reason: a checklist you fill cannot be skipped the way a principle you remember can.
 
-Any seam that genuinely does not apply is worth one line saying so. Silence is indistinguishable from an oversight.
+```text
+SEAM-01..SEAM-13 | SWEPT or NOT_APPLICABLE | DEC IDs produced, or a one-line rationale
+```
+
+A seam with no row is an unswept seam, not an inapplicable one. `SWEPT` with no `DEC-*` is legitimate only when the rationale says why this system genuinely forces no choice there — "not needed" is not a rationale. Build the ledger by walking every seam against the finished flows, not from memory of what you already wrote.
+
+Most missed decisions in system work sit in one of these:
+
+- `SEAM-01` **Authority:** who may do this, who may undo it, what an admin can do that an owner cannot, what happens to a record when its owner leaves.
+- `SEAM-02` **Money:** rounding direction, currency and precision, who absorbs fees, tax inclusivity, partial payments, over-payment, what a refund does to the original record.
+- `SEAM-03` **Partial delivery:** what happens when a unit of value is half-delivered — a session cut short, a job abandoned midway, an order shipped incomplete, a subscription cancelled mid-period. Is it charged, refunded, prorated, or written off, and who decides? Systems almost always model *delivered* and *not delivered* and quietly omit the state between them, so ask it as its own question rather than assuming the all-or-nothing model the happy path implies.
+- `SEAM-04` **Prepaid value and dormancy:** whether credits, sessions, or balances bought upfront expire, and what happens to the money when they do. Prepaid value that quietly never expires is a decision; so is one that quietly does.
+- `SEAM-05` **Transferability:** whether an entitlement can move — to another person, account, child, or product — and who authorises it. Kept separate from dormancy on purpose: a run that answers "do sessions expire?" will often consider the seam handled and never ask "can they be given to a sibling?", so bundling the two lets one silently absorb the other.
+- `SEAM-06` **Time:** timezone of record, what "a day" means at a boundary, expiry versus grace period, whether a deadline is inclusive.
+- `SEAM-07` **Identity and duplication:** what makes two records the same thing, whether duplicates are prevented or merged, what a retry means when the first attempt half-succeeded. Check human duplication as well as machine duplication — an operator marking the same thing done twice is as real as a webhook arriving twice, and is usually the one nobody models.
+- `SEAM-08` **Deletion and retention:** soft or hard, what cascades, what survives for legal or audit reasons, what a user export must contain.
+- `SEAM-09` **Failure posture:** fail open or closed, retry or surface, partial success or all-or-nothing, who is told and how quickly.
+- `SEAM-10` **Concurrency:** who wins a simultaneous edit, whether stale writes are rejected or merged.
+- `SEAM-11` **Visibility:** what each actor can see about others, what appears in audit history, what a notification reveals.
+- `SEAM-12` **State edges:** whether a terminal state can be reopened, what happens to work in flight when a parent is cancelled, and whether rescheduling is a distinct path from cancel-and-rebook — they usually differ in who pays.
+- `SEAM-13` **Scope edges:** what the system deliberately will not do, and what a user will therefore do manually.
+
+Every seam gets a ledger row whether or not it produced a decision. Silence is indistinguishable from an oversight, and the ledger is what removes the silence.
 
 ### End-to-end flows
 
@@ -182,7 +194,7 @@ Then run the decision closure check, which fails the freeze rather than producin
 - every `DEC-*` has a terminal status, or is `OPEN` with a named blocker and the work it blocks;
 - every `DEC-*` names what it affects, and each ID it names resolves;
 - every requirement or invariant whose wording would change under a different answer cites its `DEC-*`;
-- every decision seam above is either swept or explicitly marked inapplicable;
+- the seam ledger exists in `contract.md` and carries a row for all thirteen seams, each `SWEPT` with its `DEC-*` IDs or `NOT_APPLICABLE` with a specific rationale — a missing row fails the freeze exactly as a missing coverage row does;
 - every `ASSUMED` decision has a validation point and appears in the completion response;
 - no decision was recorded as `RESOLVED` without the user actually answering it.
 
