@@ -87,4 +87,6 @@ actor -> trigger -> precondition -> command -> transition -> data effect
 
 At each step, inspect permissions, failures, retries, duplicates, cancellation, and proof. Any unexplained link is a contract gap.
 
+At each step also ask what was chosen rather than discovered. When a link only works because of a choice — a rounding direction, a winner of a race, a fail-open posture, a retention period — that choice is a `DEC-*`, whether or not anyone debated it. A link that reads as obvious is where assumed decisions hide most often, because obviousness is exactly what stops someone writing it down.
+
 Walk the full chain for every flow that touches money, permissions, destructive actions, or external side effects. For the remaining flows, walk the happy path plus at least one failure path, and record which flows received the full walk so the sampling stays visible.

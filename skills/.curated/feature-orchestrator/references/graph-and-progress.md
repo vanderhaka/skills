@@ -78,7 +78,8 @@ Do not store static parallel groups. At each scheduling point, derive each wave 
 2. Remove slices blocked by unresolved decisions or unsafe authority.
 3. Choose the largest useful set with disjoint files and mutable resources.
 4. Prefer slices that unblock the longest remaining dependency path.
-5. Leave unused worker capacity idle.
+5. Leave unused worker capacity idle, up to a default soft cap of 4 concurrent workers.
+6. Reschedule as soon as any slice is accepted. Waves are a dispatch convenience, not a barrier: a newly unblocked conflict-free slice starts immediately rather than waiting for its wave to drain.
 
 ## Update Rules
 

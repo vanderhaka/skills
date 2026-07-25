@@ -41,6 +41,9 @@ One observable result and why it matters.
 ## Contract ownership
 Owned REQ/INV/FLOW/STATE IDs and exact acceptance thresholds.
 
+## Decisions this packet implements
+`DEC-*` IDs whose answers are baked into this work, each with the chosen answer and whether it is `RESOLVED` or `ASSUMED`. A builder who disagrees with an assumption stops and reports it rather than quietly implementing a different one.
+
 ## Dependencies and inputs
 Verified upstream packets, interfaces, schemas, decisions, and evidence.
 
@@ -70,7 +73,7 @@ Adjacent work owned elsewhere.
 
 A packet is `READY` only when:
 
-- its product decisions are settled;
+- every `DEC-*` it depends on is `RESOLVED`, or `ASSUMED` with the assumption stated inside the packet so the builder implements it knowingly and can flag it;
 - owned contract IDs and acceptance thresholds are explicit;
 - upstream interfaces exist or are included in the packet;
 - paths and commands are verified against the current project;
@@ -82,4 +85,4 @@ If any item fails, keep the packet `OUTLINED` or `BLOCKED` and name the missing 
 
 ## Orchestrator handoff
 
-When `$feature-orchestrator` is available, pass it the contract version, coverage ledger, graph, ready packet paths, write boundaries, and required evidence. The orchestrator owns dispatch, retries, integration order, and live progress. This skill returns after execution to reconcile evidence against the unchanged contract.
+When `feature-orchestrator` is available, pass it the contract version, coverage ledger, decision register, graph, ready packet paths, write boundaries, and required evidence. The orchestrator owns dispatch, retries, integration order, and live progress. This skill returns after execution to reconcile evidence against the unchanged contract.

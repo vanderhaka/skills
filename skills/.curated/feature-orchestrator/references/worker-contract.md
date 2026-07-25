@@ -6,9 +6,11 @@ Use this reference before launching implementation workers.
 
 - Do not launch any subagent until `plan.md` contains the canonical graph and Plan grill has recorded `PASS` or `PASS WITH RISKS`.
 - Each active worker owns exactly one slice, and each slice has at most one active worker.
-- Count dependency-ready, conflict-free slices, not available agents. Unused worker slots remain idle.
+- Count dependency-ready, conflict-free slices, not available agents. Unused worker slots remain idle. Default soft cap: 4 concurrent workers.
+- Dispatch a wave through the environment's agent mechanism as concurrent calls in a single block, not one worker per turn. Serial dispatch of independent slices is a throughput defect, not caution.
 - The same worker owns one slice end-to-end. Serial contract, fixture, implementation, correction, and proof steps stay with that owner.
 - Do not create discovery, audit, review, documentation, or verification lanes merely to increase parallelism.
+- Stop after two failed or rejected attempts on one slice. Mark it `BLOCKED` with exact evidence and re-plan instead of dispatching a third attempt.
 
 ## Launch Rule
 
@@ -42,6 +44,7 @@ RED is required only when a pre-change failing behavior check provides real sign
 
 - Confirm dependencies, ownership, and the selected proof loop before editing.
 - Stop and report `BLOCKED` if another active slice owns the same files or mutable resource.
+- Prove the slice with a command scoped to the files you own. Do not run the whole-suite test command while other workers are active; it would pick up their half-finished files and fail for reasons unrelated to this slice. The coordinator runs the full suite at integration.
 - For a bug or failure, reproduce it and state the root cause or current evidence-backed hypothesis before changing code.
 - Do not edit `plan.md` or other canonical state.
 - Do not spawn child agents, commit, push, deploy, revert unrelated changes, or widen scope.

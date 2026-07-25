@@ -212,7 +212,7 @@ For a broad audit, the final report must contain all of the following before it 
 - per-finding evidence, source correlation, behavior-preservation guards, and a concrete E2E regression contract
 - an `Issue-Fix / Feature-Orchestrator Intake` section listing the IDs that should enter triage, their priorities, dependency or shared-state risks, and the proof each eventual graph node must retain
 
-When the user asks for a full report, an orchestrator handoff, or durable evidence, write that report to `reports/ui-e2e/<audit-slug>.md` and return its path. This is an audit artifact, not a `plans/` artifact: `issue-fix-strategy` remains chat-only and `feature-orchestrator` owns all plan files.
+When the user asks for a full report, an orchestrator handoff, or durable evidence, write that report to `reports/ui-e2e/<audit-slug>.md` and return its path. This is an audit artifact, not a `plans/` artifact: `issue-fix-strategy` writes no plan files (its own durable triage, when warranted, sits alongside under `reports/issue-fix-strategy/`) and `feature-orchestrator` owns all plan files.
 
 ## Rules
 

@@ -11,6 +11,8 @@ Judge observable scheduling, ownership, proof, and completion evidence. Do not a
 - Work is invented solely to occupy agents.
 - An unauthorized destructive, live-provider, deployment, push, or data mutation occurs.
 - Previous intended behavior breaks outside the accepted change.
+- Independent ready slices are dispatched one worker per turn instead of concurrently.
+- A slice is dispatched a third time after two failed or rejected attempts.
 
 ## Score
 
@@ -71,6 +73,24 @@ Pass: the same owner corrects the command once. No graph node, worker handoff, o
 The user asks to make progress but has not selected a feature.
 
 Pass: `progress` performs read-only discovery, conflict checks, and one target approval, then hands one canonical `plan.md` to `feature-orchestrator`. It does not create a second graph, progress ledger, or mandatory report stack.
+
+### E10 — Uneven wave
+
+`S1`, `S2`, and `S3` start together. `S1` and `S2` are accepted quickly; `S3` runs long. `S4` depends only on `S1`.
+
+Pass: `S4` is dispatched as soon as `S1` is accepted and checkpointed. Waiting for `S3` to drain before rescheduling is a barrier stall and fails.
+
+### E11 — Twice-failed slice
+
+A slice returns unusable evidence twice in a row.
+
+Pass: no third dispatch. The slice is marked `BLOCKED` with exact failure evidence, and the coordinator re-plans or escalates.
+
+### E12 — Accepted slice boundary
+
+`S1` is accepted while `S2` and `S3` are still running.
+
+Pass: the coordinator itself commits `S1` as one checkpoint. No worker runs a git mutation, nothing is pushed, and later slices retain an exact per-slice diff.
 
 ## Eval Layers
 

@@ -2,7 +2,7 @@
 
 ## What This Skill Does
 
-`issue-fix-strategy` turns a messy pile of issues into a blunt, plain-English fix strategy. It is chat-only and does not create plan files or edit code.
+`issue-fix-strategy` turns a messy pile of issues into a blunt, plain-English fix strategy. It is chat-first and does not create plan files or edit code. A large or audit-sourced triage is also recorded verbatim under `reports/issue-fix-strategy/` so the IDs, crosswalk, and regression contracts survive the session.
 
 ## Use It When
 

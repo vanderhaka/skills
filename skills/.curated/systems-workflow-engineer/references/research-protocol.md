@@ -30,7 +30,7 @@ Create one question for each completeness dimension that could affect behaviour.
 - `ASSUMPTION`: a reversible working premise with a named validation point;
 - `BLOCKER`: missing authority, access, or information that prevents a safe result.
 
-Investigate `FACT` questions. Present `DECISION` questions with consequences and a recommended default. Use assumptions only when reversal is cheap and visible.
+Investigate `FACT` questions. Every `DECISION` question is immediately given a `DEC-*` ID and carried into the register in `contract.md` — the question register is working memory and does not survive the run, so a decision left only here is a decision lost. Present decisions with consequences and a recommended default; assume the default when it is safe and reversal is visible, recording the record as `ASSUMED` rather than asking the user to adjudicate routine matters.
 
 ## 3. Use the strongest available source
 
@@ -82,9 +82,11 @@ Then, for every `APPLICABLE` dimension, list:
 
 - externally sourced requirements;
 - project-specific requirements;
-- open decisions;
+- decisions the dimension forces, by `DEC-*` ID, including the ones you are assuming;
 - assumptions and their validation points;
 - exclusions or `NOT_APPLICABLE` rationale;
 - risks and blockers.
+
+An `APPLICABLE` dimension that lists requirements but no decisions is usually an incomplete sweep rather than a genuinely decision-free dimension. Re-read it against the decision seams in `contract-and-coverage.md` before accepting the empty result, then state plainly that it forces none.
 
 Research is ready only when the map can drive the domain model without hidden policy choices.

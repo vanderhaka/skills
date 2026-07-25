@@ -17,7 +17,7 @@ Use `progress` first when the product target still needs discovery, active-work 
 
 ## How It Works
 
-The skill creates or reuses `plans/<feature-slug>/plan.md` as the only required state file. If the request starts as a messy issue set, it uses `issue-fix-strategy` as chat-only intake first, then records accepted outcomes, dependencies, ownership, live status, and evidence in that plan.
+The skill creates or reuses `plans/<feature-slug>/plan.md` as the only required state file. If the request starts as a messy issue set, it uses `issue-fix-strategy` as chat-first intake first — reading any durable triage under `reports/issue-fix-strategy/` before re-triaging — then records accepted outcomes, dependencies, ownership, live status, and evidence in that plan.
 
 The six pipeline stages are packaged inside this skill as references under `references/stages/` — there is one dispatcher (`SKILL.md`) and one reference file per stage, loaded and executed in-session rather than invoked as separate skills:
 
@@ -29,7 +29,7 @@ The six pipeline stages are packaged inside this skill as references under `refe
 - `references/stages/proof.md` - run final requirement-level proof.
 - `references/outcome-evals.md` - regression scenarios for ownership, scheduling, proof choice, and proportionality.
 
-`progress` remains the product-target discovery and approval pre-stage. `issue-fix-strategy` remains the chat-only triage pre-stage for messy issue sources.
+`progress` remains the product-target discovery and approval pre-stage. `issue-fix-strategy` remains the chat-first triage pre-stage for messy issue sources.
 
 ## What You Get
 

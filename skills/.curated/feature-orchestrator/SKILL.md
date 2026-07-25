@@ -41,14 +41,15 @@ Do not restate stage instructions in this file or invent a retired standalone st
 - A graph node is one independently completable delivery slice with an observable outcome, hard dependencies, exclusive write/resource ownership, and a falsifiable acceptance check.
 - Serial steps that share context, files, or proof stay inside one slice. Split only when the parts can be independently accepted or completing one part genuinely unlocks parallel downstream work.
 - Complete Intake, Graph plan, and Plan grill before launching any subagent. The coordinator owns these stages; do not launch discovery, audit, review, verification, or implementation agents before the graph is ready.
-- The graph, not available agent capacity, determines worker count. A safe wave has one worker per dependency-ready, conflict-free slice; unused slots stay idle, and supporting lanes must not be invented to fill them.
+- The graph, not available agent capacity, determines worker count. A safe wave has one worker per dependency-ready, conflict-free slice; unused slots stay idle, and supporting lanes must not be invented to fill them. Default soft cap: 4 concurrent workers. Exceed it only when the user asks for more parallelism and integration can still verify every report properly.
 - Keep the same owner for a slice until it is accepted, blocked, or explicitly reassigned for a material reason. A command mistake or ordinary correction does not create a node or worker handoff.
 - Every slice needs a falsifiable completion check; not every slice needs RED. Select the cheapest proof loop that can disprove the intended outcome.
 - Ask only material questions that repo evidence cannot answer. Record routine safe defaults without interrupting the user.
 - Never delegate unresolved product decisions.
 - Never parallelize shared git state, lockfiles, migrations against one DB, tests sharing mutable state, deploys, generated files, or overlapping write scopes.
+- A whole-suite test command in one worktree is itself a shared resource: concurrent workers running it would see each other's half-finished files and fail for unrelated reasons. Give each worker a proof command scoped to the files it owns, and let the coordinator run the full suite at integration.
 - Obey the active environment's current delegation and model-routing policy. Do not hard-code provider/model names here.
-- Workers never commit, push, deploy, mutate canonical state, or widen scope. The coordinator independently verifies their claims.
+- Workers never commit, push, deploy, mutate canonical state, or widen scope. The coordinator independently verifies their claims and owns every git mutation: checkpoint each accepted slice as one commit so the next slice starts from a clean, recoverable boundary and each slice keeps an exact diff. Pushing and shipping stay with `cap`, only when the user asks.
 - UI slices require real rendered browser proof under the active environment's UI policy.
 - Current third-party behavior requires current primary documentation.
 - A repeated failure gets root-cause investigation, not blind retries.
@@ -58,7 +59,7 @@ Do not restate stage instructions in this file or invent a retired standalone st
 
 When review output, logs, complaints, screenshots, or audits are the starting point:
 
-1. Run `issue-fix-strategy` first only when there is no accepted triage.
+1. Run `issue-fix-strategy` first only when there is no accepted triage. If a previous session wrote one, read `reports/issue-fix-strategy/` before re-triaging.
 2. Preserve accepted IDs, priorities, root causes, fix waves, behavior protections, proof requirements, and confidence notes.
 3. Reproduce stale or weak findings before graphing them; drop or downgrade noise with evidence.
 4. Map every accepted issue ID to at least one slice. Combine IDs only when outcome, ownership, dependencies, and proof match.
@@ -69,12 +70,14 @@ When review output, logs, complaints, screenshots, or audits are the starting po
 1. Verify repo instructions, worktree state, current artifacts, and accepted scope.
 2. Execute Intake, Graph plan, and Plan grill using their references.
 3. Derive the ready set from current dependencies and shared-resource conflicts. Prefer slices that unblock the longest remaining path.
-4. Launch one owner for each slice in the largest useful conflict-free wave. Do not hand serial internal steps to new workers.
+4. Launch one owner for each slice in the largest useful conflict-free wave, dispatching the whole wave as concurrent agent calls in a single block rather than one worker per turn. Do not hand serial internal steps to new workers.
 5. Execute Integration once per completed slice. Independently inspect scope, read changed files, rerun the required acceptance evidence, and accept or reject the report.
-6. Update `plan.md` only with verified state, then recompute the ready set and continue.
+6. Update `plan.md` only with verified state, checkpoint the accepted slice, then recompute the ready set and dispatch any newly unblocked conflict-free slice immediately. Do not hold finished capacity idle waiting for the slowest worker in a wave.
 7. When no executable slice remains, execute Final proof.
 
 A blocked slice does not stop independent safe slices. A failed or incomplete worker remains `IN_PROGRESS` or `BLOCKED` with its exact evidence. Never silently skip required proof.
+
+Two rejected or failed attempts on the same slice is the re-dispatch limit. Do not attempt a third: record the exact failure evidence, mark the slice `BLOCKED`, and re-plan or escalate. A twice-failed slice usually means the slice was wrong, not the worker.
 
 ## Helper Boundaries
 

@@ -1,6 +1,6 @@
 ---
 name: issue-fix-strategy
-description: Chat-only executive triage for any set of issues, review findings, UI/UX/E2E audit reports, screenshots, logs, failing tests, tool diagnostics, or messy context. Use when the user wants plain-English judgement on what each issue is, why it matters, how to fix it, priority, proof needed, and the next suggested workflow step before implementation. Preserves audit evidence, stable finding IDs, coverage gaps, and E2E regression contracts into feature-orchestrator's graph-plan stage without creating plan artifacts.
+description: Chat-first executive triage for any set of issues, review findings, UI/UX/E2E audit reports, screenshots, logs, failing tests, tool diagnostics, or messy context. Use when the user wants plain-English judgement on what each issue is, why it matters, how to fix it, priority, proof needed, and the next suggested workflow step before implementation. Preserves audit evidence, stable finding IDs, coverage gaps, and E2E regression contracts into feature-orchestrator's graph-plan stage without creating plan artifacts.
 ---
 
 # Issue Fix Strategy
@@ -11,7 +11,9 @@ Turn any issue source into a blunt, decision-ready fix strategy.
 
 This skill is the senior operator layer before implementation. It explains the issues in plain English, makes priority calls, recommends practical fixes, and tells the user the next workflow step.
 
-This skill is chat-only. It does not create or edit `plans/<slug>/`, `decisions.md`, `plan.md`, migrations, code, tests, or repo files.
+This skill does not create or edit `plans/<slug>/`, `decisions.md`, `plan.md`, migrations, code, tests, or repo files. The chat response is the deliverable.
+
+Write one durable copy to `reports/issue-fix-strategy/<source-slug>.md` only when the triage must survive the session: more than ten accepted issues, a source audit carrying `UX-E2E-###` IDs and evidence paths, or an explicit user request. That file is a verbatim record of this response so the downstream graph-plan stage can still read the IDs, crosswalk, and regression contracts after a session ends or compacts. It is not a plan artifact — never add slices, ownership, schedules, or status tracking to it, and never update it as work progresses.
 
 ## Inputs
 
@@ -245,7 +247,7 @@ Issue IDs are the traceability handle for the rest of the flow. When routing to 
 - Be blunt, practical, and plain-English.
 - Do not flatter the user.
 - Do not bury the executive call under caveats.
-- Do not create implementation artifacts.
+- Do not create implementation artifacts. A durable triage record under `reports/issue-fix-strategy/` is a transcript, not an artifact, and is written only under the conditions above.
 - Do not ask questions before making the best available recommendation.
 - Do not turn every uncertainty into a user question.
 - Do not treat tool output as truth when product context or source evidence contradicts it.

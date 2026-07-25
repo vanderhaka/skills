@@ -67,6 +67,38 @@ stateDiagram-v2
     n5 --> [*]
 ```
 
+## Decision records (`contract.md`)
+
+One the user answered, and one assumed on their behalf. The assumed record is the more important pattern: nobody asked this question, and it would have surfaced as a bug months later.
+
+```text
+DEC-02:
+Question: Are partial payments against a single invoice in scope?
+Why it matters: partial payments change the state machine (a PARTIALLY_PAID state), the fulfilment rule, and every "is it paid" query in the system.
+Options considered: full payment only; partial payments with running balance; full payment now, partials later behind a flag.
+Chosen: none yet
+Status: OPEN
+Decided by: user — asked, not yet answered
+Affects: STATE-03, TRN-04, REQ-004, INV-002, FLOW-02, PKT-01, PKT-03
+Cost to reverse later: migration — adding a balance column and backfilling paid invoices
+Validation point: none — must be answered before PKT-01 freezes the schema
+```
+
+```text
+DEC-07:
+Question: When Stripe reports an amount that differs from the invoice total, which one wins?
+Why it matters: determines whether the invoice is marked PAID, left SENT, or flagged for review, and whether finance reconciles against our number or Stripe's.
+Options considered: Stripe is authoritative; invoice is authoritative and mismatch blocks fulfilment; fulfil and flag for manual review.
+Chosen: invoice is authoritative — a mismatch blocks fulfilment and raises an operational signal rather than silently accepting a wrong amount.
+Status: ASSUMED
+Decided by: assumed by skill — no user input; chosen because silently accepting a mismatch loses money invisibly, which is the worst failure of the three.
+Affects: REQ-004, INV-002, TRN-04, PKT-03
+Cost to reverse later: cheap — one guard and its test
+Validation point: confirm with the operator before PKT-03 is built; a business that accepts partial card capture would want the opposite.
+```
+
+Nobody asked DEC-07. It emerged from walking the closure chain at the external-effect step and asking what was chosen rather than discovered. That is the sweep working.
+
 ## Atomic requirement (`contract.md`)
 
 ```text
@@ -171,8 +203,15 @@ Refunds (PKT-04); operator notifications (excluded, DIM-10).
 **Mode & depth:** DESIGN, STANDARD — single provider but real money movement.
 **Destination:** operators send invoices; clients pay by card; records reconcile against Stripe exactly.
 **Coverage:** 0 PROVEN / 0 PARTIAL / 14 MISSING / 0 CONTRADICTED / 0 UNKNOWN / 2 OUT_OF_SCOPE
-**Critical risks & deferrals:** refund flow deferred by user decision (recorded); AU tax retention duty noted in DIM-09.
+**Decisions:** 5 RESOLVED / 3 ASSUMED / 1 OPEN / 1 DEFERRED
+**Decided for you — confirm or correct:**
+- DEC-07 — amount mismatch between Stripe and the invoice blocks fulfilment rather than accepting Stripe's number. If you would rather capture what the card paid, REQ-004 and the TRN-04 guard both change.
+- DEC-09 — invoice numbers are sequential per workspace, not global. If you need globally unique numbers for accounting, this is a schema change before PKT-01.
+- DEC-11 — a voided invoice cannot be reopened. If operators expect to undo a mistaken void, that adds a transition and an audit rule.
+**Open decisions blocking work:** DEC-02 (partial payments in scope?) blocks PKT-01 — the schema cannot freeze until it is answered.
+**Critical risks & deferrals:** refund flow deferred by user decision (DEC-05); AU tax retention duty noted in DIM-09.
 **Evidence surfaces proven:** none — design produces no evidence.
 **Workspace:** plans/systems-workflow/invoice-payments/
-**Next:** first ready packet PKT-01 (schema + constraints); blocked decision: whether partial payments are in scope (DECISION-02, user).
+**HTML:** plans/systems-workflow/invoice-payments/system-contract.html
+**Next:** answer DEC-02, then hand the frozen contract to `feature-orchestrator` starting at PKT-01 (schema + constraints). Alternatives: build PKT-03 first if you want webhook safety before schema work (leaves DEC-02 rework risk), or run `grill-me` if DEC-07 and DEC-11 feel unsettled.
 ```

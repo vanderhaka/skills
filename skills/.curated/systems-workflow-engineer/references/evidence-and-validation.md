@@ -72,6 +72,12 @@ Limitations or blockers:
 
 Update coverage only from fresh evidence. Link artifacts directly. When evidence is indirect, retain `PARTIAL` or `UNKNOWN` and state the inference.
 
+## Validate assumed decisions at their validation point
+
+An `ASSUMED` decision has a named validation point; reaching it is a proof obligation like any other. When the point arrives, confirm the assumption against real behaviour or the user's answer and move the record to `RESOLVED`, or record the correction and the requirements it changes.
+
+Evidence proves the system does what the contract says. It never proves the contract chose correctly. A green test over an assumed decision confirms the implementation, not the assumption — so an assumption stays `ASSUMED`, and stays in the completion response, until a person confirms it.
+
 ## Final closure gate
 
 Completion requires:
@@ -82,6 +88,7 @@ Completion requires:
 - validation demonstrates the accepted destination;
 - preservation checks pass for repair work;
 - deployment, production, provider, and policy limitations remain explicitly separated;
-- residual risks, deferrals, and blocked evidence are named.
+- residual risks, deferrals, and blocked evidence are named;
+- every `ASSUMED` decision is either confirmed or still listed as assumed in the completion response.
 
 If a gate is open, report the system as incomplete at that exact boundary.

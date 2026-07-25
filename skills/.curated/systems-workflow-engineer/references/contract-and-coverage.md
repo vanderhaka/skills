@@ -66,6 +66,50 @@ Proof method:
 
 An invariant holds across flows; a requirement obliges one behaviour. When a rule reads "at no point may X", record it as an invariant, not a requirement.
 
+### Decision register
+
+Every product or business choice that shapes the system gets a record. This register is the reason a reader can trust the contract: it is the complete list of what was chosen, by whom, and what breaks if the choice was wrong.
+
+```text
+DEC-ID:
+Question: the choice, stated so someone could answer it in one sentence
+Why it matters: the observable difference between the options
+Options considered: the realistic alternatives, not a strawman
+Chosen: the current answer, or `none yet`
+Status: OPEN | ASSUMED | RESOLVED | DEFERRED
+Decided by: user | assumed by skill | source (SRC-ID) | deferred with authority
+Affects: REQ/INV/FLOW/STATE/TRN/PKT IDs that change if this answer changes
+Cost to reverse later: cheap | migration | data loss | customer-visible | irreversible
+Validation point: when an ASSUMED decision must be confirmed, or `none`
+```
+
+Statuses:
+
+- `OPEN`: identified, unanswered, and nobody has assumed it. An `OPEN` decision that blocks an in-scope requirement must name the blocker.
+- `ASSUMED`: you chose on the user's behalf to keep moving. Legitimate and expected — but it must appear in the completion response every run until confirmed.
+- `RESOLVED`: the user affirmatively answered — in their request, in conversation, or in a durable project source you can cite. Only the user moves a decision here, and only by saying something. The user not mentioning a constraint is not an answer: "they never said sessions expire, so they don't" is resolution by omission wearing a `RESOLVED` badge. When your evidence is the user's silence rather than their words, the status is `ASSUMED`.
+- `DEFERRED`: consciously out of scope for now, with the authority who agreed and the consequence of waiting.
+
+An `ASSUMED` decision never silently becomes `RESOLVED` through time, repetition, or implementation. Building on an assumption does not confirm it.
+
+### Where decisions hide
+
+Requirements are easy to enumerate because someone asks for them. Decisions go missing because nobody asks. Sweep these seams explicitly — most missed decisions in system work sit in one of them:
+
+- **Authority:** who may do this, who may undo it, what an admin can do that an owner cannot, what happens to a record when its owner leaves.
+- **Money:** rounding direction, currency and precision, who absorbs fees, tax inclusivity, partial payments, over-payment, what a refund does to the original record, and whether partially-delivered value is refundable.
+- **Prepaid value and dormancy:** whether credits, sessions, or balances bought upfront expire, what happens to the money when they do, and whether the entitlement can be transferred to another person or account. Prepaid value that quietly never expires is a decision; so is one that quietly does.
+- **Time:** timezone of record, what "a day" means at a boundary, expiry versus grace period, whether a deadline is inclusive.
+- **Identity and duplication:** what makes two records the same thing, whether duplicates are prevented or merged, what a retry means when the first attempt half-succeeded. Check human duplication as well as machine duplication — an operator marking the same thing done twice is as real as a webhook arriving twice, and is usually the one nobody models.
+- **Deletion and retention:** soft or hard, what cascades, what survives for legal or audit reasons, what a user export must contain.
+- **Failure posture:** fail open or closed, retry or surface, partial success or all-or-nothing, who is told and how quickly.
+- **Concurrency:** who wins a simultaneous edit, whether stale writes are rejected or merged.
+- **Visibility:** what each actor can see about others, what appears in audit history, what a notification reveals.
+- **State edges:** whether a terminal state can be reopened, what happens to work in flight when a parent is cancelled, and whether rescheduling is a distinct path from cancel-and-rebook — they usually differ in who pays.
+- **Scope edges:** what the system deliberately will not do, and what a user will therefore do manually.
+
+Any seam that genuinely does not apply is worth one line saying so. Silence is indistinguishable from an oversight.
+
 ### End-to-end flows
 
 ```text
@@ -132,3 +176,14 @@ Before freezing the contract, confirm:
 - every side effect has an owner, failure policy, idempotency rule, and reconciliation path where applicable;
 - every in-scope coverage row has an implementation owner or accepted deferral;
 - no evidence claim exceeds the surface actually inspected or tested.
+
+Then run the decision closure check, which fails the freeze rather than producing a note:
+
+- every `DEC-*` has a terminal status, or is `OPEN` with a named blocker and the work it blocks;
+- every `DEC-*` names what it affects, and each ID it names resolves;
+- every requirement or invariant whose wording would change under a different answer cites its `DEC-*`;
+- every decision seam above is either swept or explicitly marked inapplicable;
+- every `ASSUMED` decision has a validation point and appears in the completion response;
+- no decision was recorded as `RESOLVED` without the user actually answering it.
+
+Walk the seams once more against the finished flows before freezing. A decision found at this point is the check working; a decision found after the build is the failure this skill exists to prevent.
