@@ -39,6 +39,8 @@ If the skills checkout already exists at the normal location:
 
 ```bash
 git -C "$HOME/Desktop/Development/vanderhaka-skills" pull --ff-only origin main
+python3 "$HOME/Desktop/Development/vanderhaka-skills/skills/.curated/skill-rev/scripts/sync_installed_skills.py" \
+  --repo-root "$HOME/Desktop/Development/vanderhaka-skills"
 python3 "$HOME/Desktop/Development/vanderhaka-skills/hooks/proportionality/install.py"
 ```
 
@@ -46,9 +48,11 @@ Otherwise:
 
 ```bash
 git clone https://github.com/vanderhaka/skills.git "$HOME/Desktop/Development/vanderhaka-skills"
+python3 "$HOME/Desktop/Development/vanderhaka-skills/skills/.curated/skill-rev/scripts/sync_installed_skills.py" \
+  --repo-root "$HOME/Desktop/Development/vanderhaka-skills"
 python3 "$HOME/Desktop/Development/vanderhaka-skills/hooks/proportionality/install.py"
 ```
 
-Then start a new task and trust the hook as described above. `skill-rev pull`
-continues to update and sync curated skills; rerun this installer after hook
-runtime changes because global hooks are deliberately not installed silently.
+Then start a new task and trust the hook as described above. Future updates can
+use `skill-rev pull`; rerun this installer after hook runtime changes because
+global hooks are deliberately not installed silently.
