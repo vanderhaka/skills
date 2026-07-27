@@ -35,9 +35,9 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `handoff` — write or resume concise next-session project handoffs.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
-- `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
+- `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch audits with fresh browser evidence.
 - `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
-- `progress` — discover one high-value non-conflicting product improvement, get one approval, then hand one canonical plan to feature-orchestrator.
+- `progress` — discover one high-value non-conflicting product improvement, get one approval, then use direct bounded delivery or feature-orchestrator according to scope and risk.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic experiments before real implementation.
@@ -71,7 +71,7 @@ Use `systems-workflow-engineer` before feature execution when the user needs a w
 
 Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/plan.md`, or "keep going until complete" execution.
 
-Use `progress` when the product target still needs evidence-based discovery, active-work conflict checks, and one approval before `feature-orchestrator` creates the delivery graph.
+Use `progress` when the product target still needs evidence-based discovery, active-work conflict checks, and one approval. It uses bounded direct delivery for one low-risk slice and `feature-orchestrator` for broad or high-risk work.
 
 Use `safe-feature-slice` when the work is one narrow feature/fix or a small risky slice touching money, permissions, ownership, destructive actions, state transitions, webhooks, migrations, integrations, or customer-visible records.
 
@@ -97,7 +97,7 @@ Use `dashboard-ui-ux` when the ask is dashboard, admin-panel, or analytics UI de
 
 Use `issue-fix-strategy` when the user has a messy issue list, review findings, UX complaints, logs, screenshots, failing tests, or tool diagnostics and wants plain-English priority, fix order, proof, and routing.
 
-Use `playwright-ux-review` when the user wants a route- and flow-complete browser audit with desktop/mobile evidence, recovery and persistence checks, and durable `UX-E2E-*` findings.
+Use `playwright-ux-review` for a named route/visual claim (`TARGETED`), a named journey with recovery/postcondition proof (`FLOW`), or explicit every-route/full/launch coverage (`BROAD-LAUNCH`).
 
 Use `code-review` when the user asks for review, audit, merge readiness, harsh maintainability critique, branch/diff review, or implementation-plan review.
 

@@ -2,12 +2,14 @@
 
 ## What This Skill Does
 
-`playwright-ux-review` runs an evidence-led UI/UX/E2E audit against a local or live web application. It discovers routes and critical flows, tests them in a real browser, captures desktop and mobile evidence, and correlates material failures to likely code paths.
+`playwright-ux-review` runs an evidence-led browser review at one of three scopes: `TARGETED` for a named route/claim, `FLOW` for a named journey, or `BROAD-LAUNCH` for explicit every-route/full-audit/launch coverage. It captures only the evidence the declared scope needs and correlates material failures to likely code paths.
 
 It is deliberately stricter than a screenshot review: a flow passes only when the user-visible outcome and relevant postcondition are verified. A click, redirect, toast, or optimistic state is not enough.
 
 ## Use It When
 
+- You need fresh browser evidence for one route, visual claim, or interaction bug.
+- You need a named workflow exercised through outcome, recovery, and postcondition.
 - You need a full route and critical-flow audit before a feature, refactor, launch, or UX fix program.
 - You want browser evidence for form, onboarding, checkout, dashboard, admin, editor, search, filter, permission, or recovery journeys.
 - You need harsh UI/UX findings with exact reproduction, screenshots, console/network evidence, and likely source files.
@@ -15,11 +17,11 @@ It is deliberately stricter than a screenshot review: a flow passes only when th
 
 ## What You Get
 
-- Route, flow/state, and UX-lens coverage ledgers.
-- Fresh desktop and mobile evidence, plus configured-browser coverage where available.
+- A compact targeted evidence packet, an in-scope flow ledger, or full broad coverage ledgers depending on tier.
+- Fresh evidence at relevant viewports. Full desktop/mobile/browser matrices are reserved for declared broad coverage; `FLOW` adds mobile when the workflow is layout-sensitive or interaction-dense.
 - Stable `UX-E2E-*` finding IDs and explicit coverage gaps.
 - Per-finding user harm, repro, source clues, fix direction, and E2E regression contract.
-- A durable `reports/ui-e2e/<audit-slug>.md` report for full or orchestrator-targeted audits.
+- A durable `reports/ui-e2e/<audit-slug>.md` report only for full, explicitly requested, or orchestrator-targeted audits.
 
 ## Safety Boundary
 

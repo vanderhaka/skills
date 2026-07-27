@@ -265,6 +265,127 @@ class OrchestratorEcosystemContractTests(unittest.TestCase):
         self.assertIn("`grill-review.md` is optional", plan_grill)
 
 
+class ProportionalityContractTests(unittest.TestCase):
+    @staticmethod
+    def read(skill: str, relative: str = "SKILL.md") -> str:
+        return (
+            ROOT / "skills" / ".curated" / skill / relative
+        ).read_text(encoding="utf-8")
+
+    def test_basic_template_teaches_smallest_complete_change(self):
+        template = (ROOT / "templates" / "basic-skill" / "SKILL.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("smallest complete", template)
+        self.assertIn("merely conceivable futures", template)
+        self.assertIn("security/privacy", template)
+
+    def test_feature_orchestrator_has_a_bounded_fast_path(self):
+        feature = self.read("feature-orchestrator")
+        self.assertIn("## Scope Gate", feature)
+        self.assertIn("bounded low-risk feature", feature)
+        self.assertIn("Do not create `plans/<feature-slug>/`, launch agents", feature)
+        self.assertIn("In full orchestration mode, run these stages", feature)
+
+    def test_progress_selects_delivery_by_scope_and_risk(self):
+        progress = self.read("progress")
+        self.assertIn("Classify the approved outcome as `bounded` or `orchestrated`", progress)
+        self.assertIn("do not create one merely because this skill was invoked", progress)
+        self.assertIn("Do not create graph, worker, plan, review, or report artifacts", progress)
+
+    def test_safe_feature_slice_stops_at_requested_slice(self):
+        safe_slice = self.read("safe-feature-slice")
+        routing = self.read(
+            "safe-feature-slice", "references/routing-and-orchestration.md"
+        )
+        self.assertIn("Stop after the requested or selected slice by default", safe_slice)
+        self.assertIn("do not manufacture RED", safe_slice)
+        self.assertIn("Continue through all required slices only when", routing)
+
+
+class SystemsWorkflowDepthContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = ROOT / "skills" / ".curated" / "systems-workflow-engineer"
+        cls.skill = (cls.folder / "SKILL.md").read_text(encoding="utf-8")
+        cls.readme = (cls.folder / "README.md").read_text(encoding="utf-8")
+        cls.contract = (cls.folder / "references" / "contract-and-coverage.md").read_text(
+            encoding="utf-8"
+        )
+        cls.html = (cls.folder / "references" / "structured-html-output.md").read_text(
+            encoding="utf-8"
+        )
+
+    def test_full_keeps_complete_high_risk_contract(self):
+        self.assertIn("complete twelve-dimension and thirteen-seam sweeps", self.skill)
+        self.assertIn("`system-contract.html` is required at `FULL`", self.skill)
+        self.assertIn("Never use `LEAN` to avoid a `FULL` safety boundary", self.skill)
+
+    def test_lean_omits_exhaustive_artifacts_by_default(self):
+        self.assertIn("Require only `contract.md` and `coverage.md`", self.skill)
+        self.assertIn("Do not create exhaustive ledgers", self.skill)
+        self.assertIn("At `LEAN`, omit it unless explicitly requested", self.skill)
+        self.assertNotIn("required in every mode and at every depth", self.skill)
+        self.assertNotIn("neither is optional at any depth", self.skill)
+
+    def test_tiered_references_preserve_decisions_and_report_integrity(self):
+        self.assertIn("At `FULL` and `STANDARD`, every seam gets a ledger row", self.contract)
+        self.assertIn("applicable seam decisions", self.contract)
+        self.assertIn("HTML is mandatory at `FULL`", self.html)
+        for section in (
+            "report-summary",
+            "coverage-scoreboard",
+            "risks-decisions",
+            "coverage-ledger",
+            "verification",
+            "provenance",
+        ):
+            self.assertIn(section, self.html)
+
+    def test_readme_describes_tiered_html(self):
+        self.assertIn("required at `FULL`", self.readme)
+        self.assertIn("optional at `LEAN`", self.readme)
+        self.assertNotIn("Every run also compiles", self.readme)
+
+
+class PlaywrightUxScopeContractTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = ROOT / "skills" / ".curated" / "playwright-ux-review"
+        cls.skill = (cls.folder / "SKILL.md").read_text(encoding="utf-8")
+        cls.readme = (cls.folder / "README.md").read_text(encoding="utf-8")
+        cls.workflow = (cls.folder / "references" / "audit-workflow.md").read_text(
+            encoding="utf-8"
+        )
+        cls.report = (cls.folder / "references" / "report-template.md").read_text(
+            encoding="utf-8"
+        )
+
+    def test_three_scope_tiers_are_explicit(self):
+        for tier in ("`TARGETED`", "`FLOW`", "`BROAD-LAUNCH`"):
+            self.assertIn(tier, self.skill)
+            self.assertIn(tier, self.workflow)
+        self.assertIn("Never silently broaden", self.skill)
+
+    def test_targeted_scope_avoids_full_discovery_and_ledgers(self):
+        self.assertIn("do not discover unrelated routes or build full ledgers", self.skill)
+        self.assertIn("Use this compact packet for `TARGETED`", self.report)
+        self.assertIn("no broader pass claimed", self.report)
+        self.assertIn(
+            "for `TARGETED` only when the named claim is a consequential flow",
+            self.report,
+        )
+
+    def test_broad_requests_keep_complete_coverage_contract(self):
+        self.assertIn("If \"every route\" is requested, select `BROAD-LAUNCH`", self.skill)
+        self.assertIn("do not silently sample", self.skill)
+        self.assertIn("complete route, flow, state, role", self.workflow)
+
+    def test_readme_describes_conditional_artifacts(self):
+        self.assertIn("`TARGETED`", self.readme)
+        self.assertIn("only for full, explicitly requested", self.readme)
+
+
 class CapContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

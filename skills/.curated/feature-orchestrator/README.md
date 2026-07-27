@@ -4,6 +4,8 @@
 
 `feature-orchestrator` is the front door for delivering a whole feature or broad multi-slice fix. It owns one lean dependency graph, assigns one end-to-end owner per ready conflict-free slice, and verifies the complete outcome.
 
+For a bounded low-risk feature with one independently verifiable outcome, use direct implementation or `safe-feature-slice` instead. If this skill is explicitly invoked for that small scope, it uses a no-plan, no-agent bounded mode and stops after focused proof.
+
 ## Use It When
 
 - The user wants a complete feature shipped, not just a plan.
@@ -39,7 +41,7 @@ The six pipeline stages are packaged inside this skill as references under `refe
 
 ## Not For
 
-Use standalone `issue-fix-strategy` when you have issues but only want a decision-ready strategy. Use `safe-feature-slice` in `plan-only` mode when you explicitly want planning only.
+Do not use the full graph workflow for a single bounded low-risk change. Use standalone `issue-fix-strategy` when you have issues but only want a decision-ready strategy. Use `safe-feature-slice` in `plan-only` mode when you explicitly want planning only.
 
 ## Install
 

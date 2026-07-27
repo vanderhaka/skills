@@ -2,6 +2,14 @@
 
 Use this reference when the work is more complex than a quick smoke test.
 
+## Scope Tiers
+
+- `TARGETED`: one named route, screen, visual claim, interaction, or bug. Capture the relevant viewport/state and directly affected evidence only; do not discover unrelated routes or build full ledgers.
+- `FLOW`: one named workflow or feature. Cover its route sequence, actor/preconditions, happy path, one credible safe recovery/error path, and fresh-read postcondition. Add mobile only when layout-sensitive or interaction-dense.
+- `BROAD-LAUNCH`: explicit every-route/full-audit/launch coverage. Use the complete route, flow, state, role, viewport/browser, lens, gap, and durable-report contract.
+
+Never silently broaden `TARGETED`/`FLOW`, and never silently sample `BROAD-LAUNCH`. Record the tier and boundary before collecting evidence.
+
 ## Route Discovery
 
 When the user asks to review "every route", create an explicit route inventory before judgment.
@@ -32,7 +40,7 @@ Rules:
 
 ## Coverage Standard
 
-For each in-scope route or flow, try to leave behind enough evidence that someone can answer all of these questions without reopening the app:
+For each declared in-scope route or flow, leave enough evidence that someone can answer the relevant questions without reopening the app:
 
 - What was the user trying to do?
 - What exact route and viewport were used?
@@ -42,7 +50,7 @@ For each in-scope route or flow, try to leave behind enough evidence that someon
 - Is the issue tied to first load, a user action, or a mutation side effect?
 - Which files are most likely involved?
 
-For every critical user flow, also answer:
+For every in-scope critical user flow in `FLOW` or `BROAD-LAUNCH`, also answer:
 
 - Which actor/role, preconditions, and test records were used?
 - What is the happy-path action sequence?
@@ -54,11 +62,11 @@ Treat these as separate coverage dimensions. A desktop route render does not pro
 
 ## E2E Flow Inventory
 
-Before exercising a broad product surface, enumerate the critical flows rather than inferring them from screenshots afterward. For each flow, record a stable `F-##` ID, actor/role, starting state, route sequence, primary task, recovery scenario, expected postcondition, and safety boundary.
+For `FLOW` and `BROAD-LAUNCH`, enumerate the in-scope critical flows rather than inferring them from screenshots afterward. For each flow, record a stable `F-##` ID, actor/role, starting state, route sequence, primary task, recovery scenario, expected postcondition, and safety boundary. `TARGETED` needs a flow record only when the named claim is itself a consequential interaction.
 
 Prioritize flows that create, edit, submit, publish, delete, invite, pay, export, change access, or otherwise cross a consequential boundary. For read-only pages, the primary task can be discover, compare, filter, search, or navigate; test the state that proves the user actually achieved that job.
 
-Default flow depth:
+Default `FLOW`/`BROAD-LAUNCH` depth:
 
 1. Happy path from a clean state to an observable outcome.
 2. The most credible failure or recovery path that can be exercised safely.
@@ -72,18 +80,19 @@ Never create live records, alter live permissions, charge money, delete data, or
 
 Give each material finding and coverage gap a stable `UX-E2E-###` ID. Preserve the exact relationship between `F-##` flow evidence and each finding.
 
-For a full report or orchestrator handoff, save `reports/ui-e2e/<audit-slug>.md` unless repository conventions specify another non-plan report directory. Include screenshot paths and existing Playwright trace/video/HAR paths where available. Do not modify Playwright configuration only to manufacture artifacts unless the user asked for test-infrastructure changes.
+For `BROAD-LAUNCH`, an explicit full report, or an orchestrator handoff, save `reports/ui-e2e/<audit-slug>.md` unless repository conventions specify another non-plan report directory. `TARGETED` and ordinary `FLOW` work return compact evidence directly unless the user requests a durable artifact. Include screenshot paths and existing Playwright trace/video/HAR paths where available. Do not modify Playwright configuration only to manufacture artifacts unless the user asked for test-infrastructure changes.
 
-The report must say whether the audit is complete for its declared scope, partial, or blocked. It must list every untested route, flow, role, viewport, browser, and state with the reason; untested is never implicit pass.
+The report must say whether the audit is complete for its declared scope, partial, or blocked. `BROAD-LAUNCH` must list every untested route, flow, role, viewport, browser, and state with the reason. `FLOW` must list gaps within the named workflow. `TARGETED` records only blockers and unknowns that affect the named claim. Untested work is never an implicit pass.
 
 ## Screenshot Standard
 
 Use screenshots as evidence, not decoration.
 
-Capture at minimum:
+Capture at minimum for the declared tier:
 
-- desktop initial stable state
-- 390px mobile initial stable state for public pages, dense tools, and layout-sensitive routes
+- `TARGETED`: the relevant viewport and interaction/state needed by the claim
+- `FLOW`: the initial and outcome/recovery states for the named flow; add 390px mobile only when interaction-dense or layout-sensitive
+- `BROAD-LAUNCH`: desktop initial stable state plus 390px mobile for public pages, dense tools, and layout-sensitive routes
 - post-interaction state for the primary task or error
 - hover/focus/selected/open states when the critique depends on them
 

@@ -21,11 +21,11 @@ If the user does not name a mode, infer `DESIGN` or `DIAGNOSE` from the requeste
 
 Ceremony must earn its keep: over-process on a small system is a defect, exactly as under-process on a regulated one is. Record the chosen tier and a one-line rationale in `contract.md` before researching — the rationale sentence itself, inline, not a pointer to another file.
 
-- `FULL`: money movement, regulated data (health, identity, tax), multi-tenant permission boundaries, several external providers, or irreversible operations. All artifacts, claim-level source records, complete dimension sweep.
-- `STANDARD`: typical product systems. All artifacts; source records only for claims sourced from law, standards, or provider contracts; dimension sweep with terse entries.
-- `LEAN`: small or internal tools with one tenant, no regulated data, and at most one simple provider. Merge `research.md` and `domain.md` into `contract.md`; builder packets may be sections of `implementation-plan.md` rather than separate files; keep source records only where an external claim materially sets a requirement.
+- `FULL`: money movement, regulated data (health, identity, tax), multi-tenant permission boundaries, several external providers, or irreversible operations. Maintain every canonical artifact, claim-level source records, the complete twelve-dimension and thirteen-seam sweeps, applicable lifecycle diagrams, and the compiled HTML report.
+- `STANDARD`: typical multi-step product systems. Maintain the contract, coverage, implementation plan, and verification record; use terse twelve-dimension and thirteen-seam ledgers. Keep separate research/domain files and lifecycle diagrams only where they improve a real workflow decision. Compile HTML when the user requests a durable audit/handoff report or multi-session delivery needs it.
+- `LEAN`: small or internal tools with one tenant, no regulated data, no money or permission boundary, and at most one simple provider. Require only `contract.md` and `coverage.md`; merge research/domain notes into the contract, keep applicable implementation steps inline, and record only dimensions and seams that materially apply. Do not create exhaustive ledgers, diagrams, builder-packet files, verification files, or HTML unless the user requests them or a concrete handoff/proof need justifies them.
 
-Four things never scale down, because they are the point of this skill: the coverage ledger, the decision register, the mode-authority rules, and the compiled HTML report. Depth changes how much you write, never how honestly you report and never whether a decision is surfaced.
+Four things never scale down: the coverage ledger, the decision register, the mode-authority rules, and honest separation of evidence surfaces. Every other artifact must earn its keep. Never use `LEAN` to avoid a `FULL` safety boundary.
 
 ## Surface every decision
 
@@ -41,13 +41,13 @@ Three rules hold at every depth tier and in every mode:
 - Never let a decision live only in prose, a commit message, or this conversation. `contract.md` holds the register.
 - Never mark a decision `RESOLVED` on your own authority. Only the user resolves, and only by affirmatively saying something you can quote. Their silence on a constraint is not an answer — reading "they never mentioned expiry, so nothing expires" as `RESOLVED` is the same omission this section bans, just better dressed. When the evidence is silence, the status is `ASSUMED`.
 
-Two ledgers make this checkable rather than aspirational, and neither is optional at any depth: the **decision register** (every `DEC-*`) and the **seam ledger** (a row for each of the thirteen seams where decisions hide, marked `SWEPT` with its decisions or `NOT_APPLICABLE` with a specific reason). A seam with no row is unswept, not inapplicable. Prose reminders get skipped on long runs; a table with required rows does not — which is exactly why the twelve-dimension ledger has never been the thing that goes missing.
+The **decision register** is mandatory at every tier. `FULL` and `STANDARD` also carry the thirteen-row **seam ledger**, with every row marked `SWEPT` or `NOT_APPLICABLE` with a specific reason. At `LEAN`, record each applicable seam decision inline with the affected flow or requirement and add one short applicability note; do not create empty rows for seams that the recorded scope cannot plausibly reach.
 
 Read [references/contract-and-coverage.md](references/contract-and-coverage.md) for the register schema, the decision lifecycle, and the seam ledger.
 
 ## Maintain one canonical workspace
 
-Create `plans/systems-workflow/<system-slug>/` in the project and maintain:
+Use `plans/systems-workflow/<system-slug>/` as the canonical workspace. The complete artifact set is:
 
 ```text
 research.md
@@ -60,11 +60,11 @@ verification.md
 system-contract.html
 ```
 
-At `LEAN` depth, merged files may be omitted; `contract.md`, `coverage.md`, and `system-contract.html` always exist, and `contract.md` always carries the decision register.
+At `FULL`, maintain the complete set. At `STANDARD`, `contract.md`, `coverage.md`, `implementation-plan.md`, and `verification.md` are the normal core; keep the other files only when the workflow needs them. At `LEAN`, only `contract.md` and `coverage.md` always exist; add an implementation or verification section/file only when the run actually plans or proves work. `contract.md` always carries the decision register.
 
 Stable IDs connect the files: `REQ-*`, `FLOW-*`, `STATE-*`, `TRN-*`, `INV-*`, `DEC-*`, and `PKT-*`. The contract owns required behaviour and the decision register. The coverage ledger owns traceability. An execution orchestrator may own live task status, but it must not redefine either.
 
-`system-contract.html` is required in every mode and at every depth. It is a compiled, self-contained view of the canonical Markdown artifacts, never a second source of truth. Generate it only after the current contract, coverage, plan, and verification records are coherent; regenerate it after any later canonical change. If the host environment has a designated user-facing output directory, copy the same final HTML there as a delivery artifact while keeping the canonical copy in this workspace.
+`system-contract.html` is required at `FULL`. At `STANDARD`, compile it when the user requests a durable audit/handoff report or multi-session delivery needs one. At `LEAN`, omit it unless explicitly requested or required by the host. Whenever generated, it is a self-contained compiled view of the canonical Markdown artifacts, never a second source of truth; the complete structured-output validation contract still applies.
 
 Read [references/structured-html-output.md](references/structured-html-output.md) before compiling the HTML. Its fixed section order, semantic structure, accessibility rules, and validation checks define the expected output.
 
@@ -87,13 +87,13 @@ Record the mode, depth tier, users, accepted destination, selected capabilities,
 
 Read [references/research-protocol.md](references/research-protocol.md) before researching. Build an applicability profile, question register, and source record at the recorded depth tier. Use current primary sources for laws, standards, protocols, and provider behaviour. Research factual questions; ask the user only for material product or business choices.
 
-**Exit:** the dimension ledger (see the completeness model) has a verdict for all twelve dimensions — sourced requirements, project requirements, an explicit `NOT_APPLICABLE` rationale, or a named blocker — and every `APPLICABLE` dimension has emitted its decisions as `DEC-*` records or stated that it forces none. A dimension that produced requirements but no decisions is a claim worth re-checking, not a result to accept quietly.
+**Exit:** at `FULL` and `STANDARD`, the dimension ledger has a verdict for all twelve dimensions and every `APPLICABLE` dimension has emitted its decisions or stated that it forces none. At `LEAN`, the applicability profile records the dimensions that materially apply, their requirements and decisions, plus a short rationale for the bounded scope; no twelve-row ledger is required.
 
 ### 3. Model the domain and lifecycle
 
 Read [references/completeness-model.md](references/completeness-model.md) and [references/contract-and-coverage.md](references/contract-and-coverage.md). Define actors, permissions, entities, ownership, states, transitions, invariants, external effects, and end-to-end flows. Cover happy, alternate, failure, retry, duplicate, timeout, cancellation, recovery, and terminal paths where applicable.
 
-Render every entity state machine as a Mermaid state diagram in `domain.md` (`contract.md` at `LEAN` depth), derived from the transition table — the table stays authoritative, so regenerate the diagram after any `TRN-*` change rather than hand-editing it. Every node's display text carries a quick reference alias (`n1`, `n2`, …; a one-letter entity prefix like `b1` when the workspace holds more than one diagram), and every edge label starts with its `TRN-*` ID, so a human can point at any node or edge in one breath. Aliases are append-only, like every other ID. A dead end you can read in the diagram — a node with no exit that isn't terminal — is a contract gap.
+At `FULL`, render every material entity state machine as a Mermaid diagram derived from the authoritative transition table. At `STANDARD`, render diagrams only for stateful workflows where the visual catches a real lifecycle gap. At `LEAN`, a compact transition table or flow description is sufficient and a diagram is optional. Whenever a diagram exists, regenerate it after `TRN-*` changes and keep its IDs aligned with the table.
 
 **Exit:** every selected capability reaches a valid terminal outcome without an unexplained state or side effect, demonstrated by the closure walk in the completeness model.
 
@@ -101,17 +101,17 @@ Render every entity state machine as a Mermaid state diagram in `domain.md` (`co
 
 Make requirements atomic and testable. Trace each requirement and invariant to its flows, states, evidence, implementation owner, tests, and proof. In `DESIGN`, unbuilt behaviour remains `MISSING`; a plan is not evidence. In `DIAGNOSE` and `REPAIR`, preserve conflicts between intended and observed behaviour as `CONTRADICTED` until resolved.
 
-**Exit:** every in-scope requirement has exactly one accountable implementation owner or an accepted deferral, plus a defined proof method; every requirement whose shape depends on a decision cites that `DEC-*`; the seam ledger carries a row for all thirteen seams; no `OPEN` decision blocks an in-scope requirement without a named blocker; and the cross-reference check passes.
+**Exit:** every in-scope requirement has exactly one accountable implementation owner or an accepted deferral, plus a defined proof method; every requirement whose shape depends on a decision cites that `DEC-*`; `FULL` and `STANDARD` carry all thirteen seam rows while `LEAN` carries its applicable-seam notes; no `OPEN` decision blocks an in-scope requirement without a named blocker; and the cross-reference check passes.
 
 ### 5. Produce the dependency graph and builder packets
 
-Read [references/builder-packets.md](references/builder-packets.md). Enumerate the full dependency graph before implementation. Give every node a bounded outcome, requirements, dependencies, file or component scope, acceptance checks, and proof obligation. Fully compile packets only when their dependencies and interfaces are settled; refresh downstream packets after each completed wave.
+Read [references/builder-packets.md](references/builder-packets.md). Enumerate the required dependency graph before implementation. `FULL` and `STANDARD` map every in-scope requirement to a bounded node or deferral. At `LEAN`, keep one coherent step as one step and add nodes only for genuine dependencies; do not manufacture packets or waves. Fully compile packets only when their dependencies and interfaces are settled.
 
 **Exit:** each ready packet contains no unresolved product decision and can be executed literally by a low-capability builder.
 
 ### 6. Execute authorised work
 
-For an implementation request, hand the frozen contract and delivery graph to `feature-orchestrator` when available; it owns dispatch and live execution state. Otherwise execute ready packets in dependency order. Use a focused feature-slice workflow for individual risky packets. After every packet, update observed evidence and coverage without weakening the contract to match the implementation.
+For a broad multi-slice implementation request, hand the frozen contract and delivery graph to `feature-orchestrator` when available; it owns dispatch and live execution state. Execute one bounded low-risk `LEAN` step directly when it is independently verifiable. Use a focused feature-slice workflow for individual risky packets. After every executed step, update observed evidence and coverage without weakening the contract to match the implementation.
 
 **Exit:** all non-deferred packets are implemented and locally verified, or the exact blocker is recorded.
 
@@ -119,13 +119,13 @@ For an implementation request, hand the frozen contract and delivery graph to `f
 
 Read [references/evidence-and-validation.md](references/evidence-and-validation.md). Verify each requirement, transition, invariant, permission boundary, integration effect, recovery path, and intended preserved behaviour. Keep specification conformance, user-goal validation, deployment state, production proof, provider proof, and policy proof distinct.
 
-**Exit:** every non-deferred requirement is `PROVEN` at the required evidence surfaces, or the final report names the precise residual gap without claiming completion.
+**Exit:** every non-deferred requirement is `PROVEN` at the required evidence surfaces, or the completion response and any generated report name the precise residual gap without claiming completion.
 
-### 8. Compile the structured HTML deliverable
+### 8. Compile the structured HTML deliverable when required
 
-Compile a candidate `system-contract.html` from the current canonical artifacts using [references/structured-html-output.md](references/structured-html-output.md). Reconcile its coverage totals, IDs, statuses, risks, evidence surfaces, packet readiness, and next action against `contract.md` and `coverage.md`; the HTML must not improve or reinterpret any status. Validate the candidate, record those results in `verification.md`, then regenerate the final HTML once from the updated canonical workspace, run the final checks, and record them as one short entry keyed to the final file's timestamp. It must open locally, require no network connection, remain usable at mobile and desktop widths, and contain no secret or sensitive values.
+Compile `system-contract.html` at `FULL`, or at `STANDARD`/`LEAN` when the report rule above requires it. Use [references/structured-html-output.md](references/structured-html-output.md), reconcile it against `contract.md` and `coverage.md`, and apply the complete fixed-section, offline, accessibility, secret-scan, and final-file validation contract. If HTML is not required for this run, skip this stage rather than producing a substitute artifact.
 
-**Exit:** the final canonical HTML and any required delivery copy are byte-equivalent, every required section is present, every internal ID link resolves, every `DEC-*` appears with its status, and the report states its generation time plus canonical source files.
+**Exit:** when HTML is required, the final canonical HTML and any delivery copy pass the structured-output contract. Otherwise record `HTML: none` with the tier and reason.
 
 ## Completion response
 
@@ -144,7 +144,7 @@ Use exactly this template, so results stay comparable across systems, sessions, 
 **Critical risks & deferrals:** <ranked list, or none>
 **Evidence surfaces proven:** <surfaces actually exercised, or none>
 **Workspace:** plans/systems-workflow/<slug>/
-**HTML:** plans/systems-workflow/<slug>/system-contract.html<and delivery-copy path when applicable>
+**HTML:** plans/systems-workflow/<slug>/system-contract.html<and delivery-copy path when applicable> | none (<tier>, not required)
 **Next:** <see below>
 ```
 

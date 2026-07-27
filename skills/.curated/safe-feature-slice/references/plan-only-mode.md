@@ -221,7 +221,7 @@ Each slice must say enough for `safe-feature-slice` build mode to execute it wit
 
 - Allowed scope: the expected files/folders/modules the slice may touch
 - Integration risk: what this slice could break
-- Tests first: the failing or characterization test to write or locate before code
+- Proof first: the failing regression test when a real pre-change failure exists, otherwise the characterization or acceptance check to write or locate before code
 - Unsafe cases: wrong user, wrong org, stale version, duplicate request, invalid transition, etc.
 - Runtime verification: browser/computer-use/manual proof required, or not required with reason
 - Exit evidence: commands, screenshots, logs, DB checks, or code references required before done
@@ -289,7 +289,7 @@ Rules:
 
 - Keep the main chat on the critical path.
 - Plan for each implementation slice to be handled by its own independent worker agent when agent use is available and safe.
-- Continue through all required slices by default during execution; stop only for blockers, unsafe shared state, or explicit user limits.
+- Execute the requested or selected slice and stop by default. Continue through all required slices only when the user explicitly asks for broad, all-slices, or keep-going execution.
 - Delegate only independent work that reduces risk or wall-clock time.
 - Give each agent a specialist role and disjoint write boundaries.
 - Tell code-writing agents they are not alone in the codebase, must not revert others' work, and must adapt to nearby changes.

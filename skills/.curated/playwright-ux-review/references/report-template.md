@@ -6,6 +6,7 @@ Use this structure for the final audit. Keep each finding self-contained.
 
 Include:
 
+- declared scope tier (`TARGETED`, `FLOW`, or `BROAD-LAUNCH`) and one-line scope rationale
 - base URL
 - audit slug and report path
 - environment, commit/build identifier when available, and audit timestamp
@@ -19,7 +20,7 @@ Include:
 - actor/role coverage and test-data or mutation boundary
 - whether source/code correlation was performed
 
-State the audit result precisely: `complete for the declared scope`, `partial`, or `blocked`. Never say "complete" when a critical route, flow, role, viewport, browser, or state is untested.
+State the audit result precisely: `complete for the declared scope`, `partial`, or `blocked`. Never say "complete" when a critical route, flow, role, viewport, browser, or state within the declared scope is untested.
 
 Example:
 
@@ -27,9 +28,28 @@ Example:
 Audited `http://localhost:3000` across `/admin`, `/matt`, and `/interview/josh` on desktop and 390px mobile.
 ```
 
+## Targeted Review Evidence
+
+Use this compact packet for `TARGETED` instead of broad ledgers:
+
+```markdown
+Tier: TARGETED — named route/claim only
+Route and claim: `/settings` — save confirmation overlaps the primary action at 390px
+Actor/precondition: signed-in member; existing profile
+Viewport/browser: 390x844, Chromium
+Reproduction: ...
+Expected: ...
+Actual: ...
+Screenshot: ...
+Console/network/page errors: ...
+Source clue: ...
+Status: complete for declared targeted scope | partial | blocked
+Unvisited surfaces: not assessed; no broader pass claimed
+```
+
 ## Route Coverage Ledger
 
-Use this before findings when auditing multiple routes.
+Use this for `FLOW` route sequences and `BROAD-LAUNCH` audits. It is not required for one `TARGETED` route.
 
 ```markdown
 | Route | Source | Desktop | Mobile | Primary task | Status | Notes |
@@ -47,7 +67,7 @@ Status options:
 
 ## Flow And State Coverage Ledger
 
-Use this in every broad audit. The audit is not flow-complete until each critical flow has a primary-task result, a recovery-state result or explicit reason it could not be tested, and a verified postcondition.
+Use this in `FLOW` and `BROAD-LAUNCH`, or in `TARGETED` only when the named claim is a consequential flow. The declared flow is not complete until it has a primary-task result, a recovery-state result or explicit reason it could not be tested, and a verified postcondition.
 
 ```markdown
 | Flow ID | Actor / role | Start state | Route sequence | Scenario | Desktop | Mobile | Verified postcondition | Status | Evidence / blocker |
@@ -60,7 +80,7 @@ Scenario values should include `happy path`, `validation/rejection`, `permission
 
 ## Coverage Gaps And Confidence
 
-List every coverage debt separately from product findings.
+For `BROAD-LAUNCH`, list every coverage debt separately from product findings. For `FLOW`, list coverage debt within the named workflow. `TARGETED` uses the compact packet above and records only blockers or unknowns that affect the named claim.
 
 ```markdown
 | Gap ID | Untested route / flow / role / browser / state | Why it was not covered | Product risk | Evidence needed to close it |
@@ -68,11 +88,11 @@ List every coverage debt separately from product findings.
 | `UX-E2E-014` | Admin publish as non-owner | No safe non-owner account | Permission boundary unverified | Seed role-limited test user |
 ```
 
-Coverage gaps are not passes. Give the overall audit a `High`, `Medium`, or `Low` coverage-confidence assessment and explain the limiting evidence.
+Coverage gaps are not passes. For durable `FLOW` and `BROAD-LAUNCH` reports, give the overall audit a `High`, `Medium`, or `Low` coverage-confidence assessment and explain the limiting evidence.
 
 ## Lens Coverage Summary
 
-Use this for broad UI/UX reviews so readers can see what was actually inspected.
+Use this for `BROAD-LAUNCH` UI/UX reviews so readers can see what was actually inspected.
 
 ```markdown
 | Lens | Checked | Highest issue | Evidence |
@@ -100,7 +120,7 @@ Use this for broad UI/UX reviews so readers can see what was actually inspected.
 
 Route: `/example`
 Flow: `F-02` (or `N/A` with reason)
-Viewport: desktop, 390px mobile
+Viewport: [tested viewport or viewports]
 Browser/project: Chromium (state any other verified projects)
 Actor / precondition: Admin; seeded draft exists
 Category: ship blocker / trust breaker / conversion leak / cognitive-load leak / accessibility barrier / workflow friction / polish issue
@@ -157,10 +177,9 @@ Do / Do not
 - Do not: ...
 
 Verify after fix
-- Route loads without error
-- Primary CTA completes
-- Mobile layout remains usable
-- The expected postcondition survives a fresh reload or revisit
+- The named route, claim, or affected task behaves as expected
+- The tested viewport or viewports remain usable; include mobile only when it is in scope
+- For a mutation, the expected postcondition survives a fresh reload or revisit
 
 E2E regression contract
 - Start state / actor: ...
@@ -196,7 +215,7 @@ Use this when the core issue is conversion clarity rather than a broken flow.
 [P2] Hero does not explain what the product does before asking for action
 
 Route: `/`
-Viewport: desktop, 390px mobile
+Viewport: [tested viewport or viewports]
 Category: conversion leak
 
 Observed above the fold
@@ -267,8 +286,8 @@ State how to verify the issue is really fixed.
 - Quote exact error text when it matters.
 - Include screenshot paths for all visual/layout claims.
 - Give every serious finding and material coverage gap a stable `UX-E2E-###` ID.
-- Include a route coverage ledger for every multi-route audit.
-- Include a flow-and-state coverage ledger for every broad audit or full report.
+- Include a route coverage ledger for `FLOW` route sequences and every `BROAD-LAUNCH` audit.
+- Include a flow-and-state coverage ledger for `FLOW` and `BROAD-LAUNCH` reports, or for `TARGETED` only when the named claim is a consequential flow.
 - Keep design recommendations concrete enough to implement.
 - Prefer one strong probable root cause over several vague guesses.
 - If the evidence is incomplete, say exactly what is known and what remains unknown.

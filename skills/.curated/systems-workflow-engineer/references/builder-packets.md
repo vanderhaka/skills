@@ -2,9 +2,9 @@
 
 Builder packets translate the frozen contract into literal, dependency-ordered work. They reduce implementation judgement without hiding system context.
 
-At `LEAN` depth, packets may live as sections inside `implementation-plan.md` instead of separate files; every other rule here still applies to each packet.
+At `LEAN` depth, keep implementation steps inline and create packet sections only for genuine dependencies or handoff boundaries. Do not create separate packet files or waves for one coherent step.
 
-## Build the full graph first
+## Build the required graph first
 
 In `implementation-plan.md`, list every packet with:
 
@@ -12,7 +12,7 @@ In `implementation-plan.md`, list every packet with:
 Packet ID | Outcome | Requirements owned | Dependencies | Scope | Risk | Readiness | Proof obligation
 ```
 
-The graph must include foundations, vertical behaviours, migrations or backfills, integrations, operational work, and integrated validation that the contract requires. Give each requirement one owning implementation packet or an accepted deferral. Mark dependency edges by the interface or evidence they settle.
+The graph must include foundations, vertical behaviours, migrations or backfills, integrations, operational work, and integrated validation that the contract actually requires. Give each requirement one owning implementation packet/step or an accepted deferral. At `LEAN`, combine serial work that has one outcome and proof boundary rather than manufacturing nodes. Mark dependency edges by the interface or evidence they settle.
 
 Use dependency waves. Parallel packets must have disjoint write ownership or a defined integration owner. Shared migrations, lockfiles, schemas, and generated artifacts are serial work.
 

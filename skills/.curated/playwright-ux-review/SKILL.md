@@ -1,30 +1,38 @@
 ---
 name: "playwright-ux-review"
-description: "Run route- and flow-complete UI/UX/E2E audits against local or live web apps using Playwright and fresh evidence. Use when Codex must exercise real user journeys across desktop and mobile, inspect visual hierarchy, accessibility, responsiveness, error/recovery/persistence states, and produce a durable orchestrator-ready report with stable finding IDs, exact repro steps, artifacts, likely source files, regression contracts, and fix guidance. Especially useful for harsh product-design reviews, launch-critical user-flow testing, admin/dashboard audits, route regressions, and mobile usability checks."
+description: "Run evidence-led targeted route reviews, named-flow reviews, or broad launch UI/UX/E2E audits against local or live web apps using Playwright. Use for a specific visual or interaction claim, a critical user journey, explicit every-route coverage, launch testing, admin/dashboard audits, route regressions, or mobile usability checks."
 ---
 
 # Playwright Ux Review
 
 ## Overview
 
-Use this skill to inspect a real product experience, not just to browse pages. The audit must be grounded in fresh rendered evidence, cover the requested routes and primary workflows completely, and separate visual/product judgment from implementation guesses.
+Use this skill to inspect a real product experience, not just to browse pages. The review must be grounded in fresh rendered evidence, complete for its declared scope, and separate visual/product judgment from implementation guesses.
 
 The output should be a self-contained UX/E2E audit or bug packet that another developer can use to reproduce the issue, understand the user impact, locate the likely code path quickly, and protect the repaired behavior with an executable regression contract. When the audit will feed `issue-fix-strategy` or `feature-orchestrator`, its stable IDs and evidence must survive that handoff.
 
+## Scope Tiers
+
+- `TARGETED` — default when the user names one route, screen, visual claim, interaction, or bug. Inspect only that surface and the directly affected state at the relevant viewport. Capture fresh evidence for the claim; do not discover unrelated routes or build full ledgers.
+- `FLOW` — use for a named workflow or feature. Cover its route sequence, actor/preconditions, happy path, one credible safe failure/recovery path, and fresh-read postcondition. Add mobile only when the flow is interaction-dense or layout-sensitive. Keep ledgers limited to the named flow and its routes.
+- `BROAD-LAUNCH` — use only for explicit every-route/full-audit/launch requests or an orchestrator-ready audit. Retain the complete route, flow, state, role, viewport, browser, lens, gap, and durable-report contract.
+
+Record the tier and declared boundary before browsing. Never silently broaden a targeted review into a product audit, or silently sample an explicit broad request. `Complete` always means complete for the declared tier, not for unvisited surfaces.
+
 ## Quick Start
 
-1. Confirm or infer the base URL, route list, auth expectations, key personas, primary jobs-to-be-done, and safe test-data boundary.
-2. Discover routes from navigation, sitemap/app files, route manifests, links, and any user-provided paths. Build a route and flow coverage ledger before judging the UI.
-3. Define the primary, error/recovery, and persistence scenario for every in-scope critical flow. A route merely loading is never flow coverage.
-4. Reproduce each route or flow in Playwright on desktop and a narrow mobile viewport. Default to 1440x900 desktop and 390px mobile if the user does not specify.
+1. Resolve `TARGETED`, `FLOW`, or `BROAD-LAUNCH`, then confirm the base URL, in-scope route/flow, auth expectations, relevant actor, and safe test-data boundary.
+2. In `TARGETED`, record the named surface and claim. In `FLOW`, build only the named route/flow ledger. In `BROAD-LAUNCH`, discover routes and build the complete coverage ledgers before judging the UI.
+3. Define primary, error/recovery, and persistence scenarios only for in-scope consequential flows. A route merely loading is never flow coverage.
+4. Use the viewport relevant to a targeted claim. For `FLOW`, add 390px mobile when layout-sensitive or interaction-dense. For `BROAD-LAUNCH`, use the requested desktop/mobile matrix and default to 1440x900 plus 390px when unspecified.
 5. Capture fresh screenshots for claims about layout, spacing, hierarchy, wrapping, density, contrast, responsive behavior, or usability.
 6. Capture console errors, page errors, failed requests, accessibility signals, and any available server logs.
 7. Classify each route by mode: landing/marketing, app/admin, editor/builder, form/onboarding/checkout, dashboard/reporting, content/docs/support, or other.
 8. Evaluate each screen through the critique lenses and mode playbooks in `references/ux-principles.md`.
-9. Produce route, flow, state, and lens coverage summaries before individual findings for broad audits.
+9. Produce route, flow, state, and lens coverage summaries before individual findings only for `BROAD-LAUNCH` audits.
 10. Correlate serious problems with likely code paths before writing the report.
 11. Write stable `UX-E2E-###` findings using the structure in `references/report-template.md`.
-12. When the audit is intended for `issue-fix-strategy` or `feature-orchestrator`, save the full report at `reports/ui-e2e/<audit-slug>.md` unless the repository directs reports elsewhere.
+12. Save a durable report only for `BROAD-LAUNCH`, an explicit full-report request, or an orchestrator handoff. Otherwise return the targeted/flow evidence directly without creating a report artifact.
 
 ## Workflow
 
@@ -34,7 +42,7 @@ Ask follow-up questions only if the audit would otherwise be blocked. If the use
 
 Default assumptions:
 
-- Test desktop and 390px mobile.
+- Use `TARGETED` for a named route/claim, `FLOW` for a named journey, and `BROAD-LAUNCH` only for explicit breadth. Test only viewports relevant to that tier.
 - Treat the app as user-facing unless the user says the route is internal only.
 - Prefer the existing local Playwright setup in the repo. If none exists and adding Playwright would change the project, pause before installing dependencies.
 - If auth is required, use existing local test credentials, seeded sessions, or read-only inspection first. Pause before mutating production data or changing live account state.
@@ -42,10 +50,13 @@ Default assumptions:
 - Use the repository's existing Playwright projects and configured browsers when available. Do not claim cross-browser coverage unless each claimed project actually ran.
 - For product/admin tools, prioritize workflow completion, density, information scent, recovery states, and repeated-use ergonomics over decorative landing-page polish.
 - For landing pages and marketing routes, prioritize conversion clarity: audience, product, outcome, proof, CTA, objections, and whether imagery supports the value proposition.
+- In `TARGETED`, do not discover unrelated routes, run unrelated personas/states, or add a mobile pass unless the claim is responsive or layout-sensitive.
 
-### 2. Build a route coverage ledger
+### 2. Build tier-appropriate route evidence
 
-Before critique, enumerate the route set:
+In `TARGETED`, do not run route discovery. Record the named route, claim, viewport/browser, stable screenshot when visual, repro/expected/actual result, console/network state, blocker, and likely source clue.
+
+In `FLOW`, record only the routes needed by the named workflow. In `BROAD-LAUNCH`, enumerate the route set before critique:
 
 - user-provided routes
 - visible nav/sidebar/footer/header links
@@ -62,24 +73,26 @@ python3 /path/to/playwright-ux-review/scripts/discover_routes.py --root "$PWD"
 
 For client-router projects without file-system routing, add `--include-source-literals` and treat the extra candidates skeptically because application code can contain non-route path strings.
 
-For each route, record:
+For `FLOW` and `BROAD-LAUNCH`, for each in-scope route, record:
 
 - path and title
 - source of discovery
 - route mode
 - desktop screenshot path
-- mobile screenshot path when layout-sensitive or in scope
+- mobile screenshot path only when layout-sensitive, interaction-dense, or explicitly in scope
 - pass/fail status for load, primary task, responsive usability, and serious console/network errors
 - flow IDs reached from the route; actor/role and preconditions where material
 - primary-task, error/recovery, and postcondition/persistence status for critical flows
 - notes on test data, role coverage, skips, and blocked actions, with the reason
 - notes for skipped or inaccessible routes, with the reason
 
-If "every route" is requested, do not silently sample. Either cover every discovered route or explicitly list routes that could not be reached and why.
+If "every route" is requested, select `BROAD-LAUNCH` and do not silently sample. Either cover every discovered route or explicitly list routes that could not be reached and why.
 
 ### 3. Reproduce the flow deeply
 
-For each route, do more than confirm that it loads:
+In `TARGETED`, inspect only the named claim and its directly affected state. Do not attempt unrelated primary tasks or evaluate the whole route as a cold visitor.
+
+In `FLOW` and `BROAD-LAUNCH`, do more than confirm that each in-scope route loads:
 
 - Capture the initial render state.
 - Wait for the first stable state the user would actually see.
@@ -89,7 +102,7 @@ For each route, do more than confirm that it loads:
 - Note whether the failure happens on first load, after hydration, after a click, after a form submit, or after a redirect.
 - Repeat on mobile if the route is layout-sensitive or interaction-dense.
 
-For every critical flow, prove more than an interaction occurred:
+In `TARGETED`, run the following depth only when the named claim concerns an interaction or mutation. In `FLOW` and `BROAD-LAUNCH`, apply it to every in-scope critical flow:
 
 1. Start from a named clean state, actor/role, and route.
 2. Exercise the happy path through the user-visible outcome.
@@ -97,7 +110,7 @@ For every critical flow, prove more than an interaction occurred:
 4. Confirm the postcondition using a fresh read: reload, reopen, revisit the list/detail view, or inspect the relevant read boundary. A click, toast, redirect, or optimistic update alone is not completion proof.
 5. Capture the evidence for each step: URL, visible state, exact copy, network response, console/page errors, and screenshot or existing Playwright trace where available.
 
-For auth- or role-sensitive flows, cover each accessible role that changes the user-visible contract. If credentials or safe test data do not exist, record the untested role and exact blocker; do not silently treat the happy-path role as complete coverage.
+For auth- or role-sensitive `FLOW`/`BROAD-LAUNCH` work, cover each accessible role that changes the in-scope contract. In `TARGETED`, use the role relevant to the named claim. If credentials or safe test data do not exist, record the exact blocker; do not silently treat one role as broader coverage.
 
 Prefer exact evidence over paraphrase:
 
@@ -218,7 +231,7 @@ When the user asks for a full report, an orchestrator handoff, or durable eviden
 
 - Fresh screenshots are mandatory before making claims about visual layout, spacing, alignment, wrapping, overlap, responsive fit, hierarchy, or polish.
 - If a screenshot contradicts code assumptions, trust the screenshot and revise the conclusion.
-- Do not call a route covered until you have opened it in the browser, waited for a stable state, and recorded its result in the coverage ledger.
+- In `FLOW` and `BROAD-LAUNCH`, do not call a route covered until you have opened it in the browser, waited for a stable state, and recorded its result in the coverage ledger. In `TARGETED`, record the same evidence in the compact finding packet.
 - Do not use generic design advice when an issue can be tied to a specific user goal, route, viewport, element, or screenshot.
 - Do not call a primary flow passed because a control was clicked, a toast appeared, or a redirect happened. Verify the observable outcome and, for mutations, the relevant persisted postcondition.
 - Do not silently collapse route coverage into flow coverage. A route can pass its initial render while every meaningful task on it remains untested.
@@ -237,6 +250,7 @@ When the user asks for a full report, an orchestrator handoff, or durable eviden
 - For loading failures, note whether the interface recovers, degrades, retries, or strands the user.
 - For Next.js development overlays, mention that the app is leaking dev internals and note whether the underlying issue appears to come from route code, a loader, a server action, or middleware.
 - Do not present a vague "500 error" summary if you can capture the exact thrown string, status, stack frame, or matching source file.
+- A `TARGETED` result is not a pass over unvisited routes, roles, states, viewports, or browsers.
 
 ## References
 

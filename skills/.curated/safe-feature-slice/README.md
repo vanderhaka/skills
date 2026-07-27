@@ -14,7 +14,7 @@
 
 ## How It Works
 
-The skill creates or updates a thin-slice plan for broad work, identifies invariants and unsafe outcomes, asks only material questions, executes eligible slices, chooses proof by work type, and requires verification evidence before marking progress. Bugs and deterministic risk rules use Red-Green-Refactor; refactors, UI, configuration, migrations, providers, and docs use their truthful characterization, runtime, baseline, invariant, or exact-check loop. In `plan-only` mode it stops after writing the plan artifact instead of executing slices.
+The skill creates or updates a thin-slice plan for broad work, identifies invariants and unsafe outcomes, asks only material questions, executes the requested slice, chooses proof by work type, and requires verification evidence before marking progress. It stops after that slice by default and continues a whole plan only when the user explicitly asks. Bugs and deterministic risk rules use Red-Green-Refactor; low-risk net-new behaviour uses acceptance-first proof; refactors, UI, configuration, migrations, providers, and docs use their truthful characterization, runtime, baseline, invariant, or exact-check loop. In `plan-only` mode it stops after writing the plan artifact instead of executing slices.
 
 ## What You Get
 

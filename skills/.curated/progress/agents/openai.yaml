@@ -1,4 +1,4 @@
 interface:
   display_name: "Progress"
   short_description: "Discover and approve the best next improvement"
-  default_prompt: "Use $progress to discover one high-value non-conflicting product improvement, get one approval, then hand one canonical plan to $feature-orchestrator for complete delivery."
+  default_prompt: "Use $progress to discover one high-value non-conflicting product improvement, get one approval, then deliver it through the smallest safe path: direct for one bounded low-risk slice, or $feature-orchestrator for broad or high-risk work."

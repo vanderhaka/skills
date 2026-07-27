@@ -9,9 +9,15 @@ description: Orchestrate whole-feature delivery through one canonical dependency
 
 Deliver the complete accepted scope through one dependency graph. Continue until every required slice is `DONE`, `ALREADY_RESOLVED`, `SKIPPED` with an accepted reason, or `BLOCKED` by an exact external condition. Do not call the feature complete from the last worker's report alone.
 
+## Scope Gate
+
+Use the full orchestration contract only for broad or genuinely multi-slice work. A bounded low-risk feature with one independently verifiable outcome does not need a canonical graph, plan-grill, worker wave, or subagent. Route it to direct implementation or `safe-feature-slice` when risk warrants that discipline.
+
+If the user explicitly invokes this skill for a bounded one-slice outcome, use `bounded` mode in the main chat: state acceptance and preserved behaviour, implement the smallest coherent change, run focused and relevant proof, then stop. Do not create `plans/<feature-slug>/`, launch agents, or expand into adjacent work. Auth/permissions, money, destructive data, migrations, providers, and other high-risk/shared-boundary work always uses the full contract even when it appears to be one slice.
+
 ## Canonical State
 
-Create or reuse `plans/<feature-slug>/`:
+In full orchestration mode, create or reuse `plans/<feature-slug>/`:
 
 - `plan.md` — the only required state file: brief, material decisions, dependency graph, live status, blockers, and accepted evidence.
 - `decisions.md` — optional when material product or risk decisions need durable detail.
@@ -22,7 +28,7 @@ Only the coordinator and integrator edit canonical state. Do not create optional
 
 ## Stage Contract
 
-Run these stages in order. Load the named reference before executing a stage; the references own stage mechanics.
+In full orchestration mode, run these stages in order. Load the named reference before executing a stage; the references own stage mechanics. Bounded mode uses the scope-gate loop above and skips this table.
 
 | Stage | Authoritative reference | Entry | Checkable exit |
 | --- | --- | --- | --- |
@@ -43,7 +49,7 @@ Do not restate stage instructions in this file or invent a retired standalone st
 - Complete Intake, Graph plan, and Plan grill before launching any subagent. The coordinator owns these stages; do not launch discovery, audit, review, verification, or implementation agents before the graph is ready.
 - The graph, not available agent capacity, determines worker count. A safe wave has one worker per dependency-ready, conflict-free slice; unused slots stay idle, and supporting lanes must not be invented to fill them. Default soft cap: 4 concurrent workers. Exceed it only when the user asks for more parallelism and integration can still verify every report properly.
 - Keep the same owner for a slice until it is accepted, blocked, or explicitly reassigned for a material reason. A command mistake or ordinary correction does not create a node or worker handoff.
-- Every slice needs a falsifiable completion check; not every slice needs RED. Select the cheapest proof loop that can disprove the intended outcome.
+- Every slice needs a falsifiable completion check; not every slice needs RED. For low-risk net-new behaviour, use acceptance -> implementation -> focused verification without manufacturing a failing test. Use `RED -> GREEN -> REFACTOR` for reproducible bugs and deterministic risk rules, `LOCK -> CHANGE -> VERIFY` for existing behaviour or refactors, and boundary/runtime proof where the risk requires it.
 - Ask only material questions that repo evidence cannot answer. Record routine safe defaults without interrupting the user.
 - Never delegate unresolved product decisions.
 - Never parallelize shared git state, lockfiles, migrations against one DB, tests sharing mutable state, deploys, generated files, or overlapping write scopes.
@@ -94,7 +100,9 @@ Do not create competing `plans/*-tdd/` or `plans/*-stepwise/` state for the same
 
 ## Completion Gate
 
-Mark `COMPLETE` only when:
+In bounded mode, mark `COMPLETE` when the requested outcome, relevant nearby behaviour, and risk-matched proof pass. Stop at that boundary and do not require graph, wave, or plan artifacts.
+
+In full orchestration mode, mark `COMPLETE` only when:
 
 - every accepted requirement and issue ID is reconciled;
 - every required slice has an accepted terminal state;
@@ -105,4 +113,4 @@ Mark `COMPLETE` only when:
 
 ## Final Response
 
-Report summary, canonical plan path, slice counts by state, waves run, intentional changes, preserved behaviors, fresh verification, skipped checks, residual risk, confidence, and exactly one next action. If incomplete, name the next unblocked slice or exact blocker.
+For bounded mode, report the outcome, changed files, preserved behaviour, focused evidence, skipped higher-tier checks with the reason, residual risk, and exactly one next action. For full orchestration, report summary, canonical plan path, slice counts by state, waves run, intentional changes, preserved behaviors, fresh verification, skipped checks, residual risk, confidence, and exactly one next action. If incomplete, name the next unblocked slice or exact blocker.

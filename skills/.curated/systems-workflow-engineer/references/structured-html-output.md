@@ -1,6 +1,6 @@
 # Structured HTML Output
 
-Compile one consistent, self-contained report at `plans/systems-workflow/<system-slug>/system-contract.html` after the canonical artifacts are final for the run. The report is the expected human-facing output in `DESIGN`, `DIAGNOSE`, and `REPAIR`; it does not replace `contract.md` or `coverage.md`.
+When the selected tier requires or the user requests a report, compile one consistent, self-contained file at `plans/systems-workflow/<system-slug>/system-contract.html` after the canonical artifacts are final. HTML is mandatory at `FULL`, conditional at `STANDARD`, and optional at `LEAN`; whenever it is generated, this complete contract applies and it does not replace `contract.md` or `coverage.md`.
 
 ## Source and truth rules
 
@@ -32,10 +32,10 @@ Use these section IDs and this order. Render `none` for an empty required sectio
 1. `report-summary` — outcome, destination, mode, depth rationale, users, environments, jurisdictions, providers, sensitivity, generation metadata.
 2. `coverage-scoreboard` — exact counts for every coverage status, exact counts for every decision status, a status legend, and totals reconciliation. Decision counts sit beside coverage counts, not below the fold: an unconfirmed assumption is as material as an unproven requirement.
 3. `scope` — selected capabilities, terminal outcomes, explicit exclusions, constraints, proof required, and action authority.
-4. `risks-decisions` — the full decision register, then the thirteen-row seam ledger, then critical risks, deferrals, factual unknowns, and blockers, clearly distinguished. Lead the section with the `ASSUMED` decisions under a heading that says they were chosen on the reader's behalf and need confirming; a reader who opens the report and reads nothing else must still see what was assumed for them. Give every `DEC-*` its own anchor, its affected IDs as links, and its cost to reverse.
-5. `applicability-research` — twelve-dimension ledger, question register, and source records at the selected depth.
+4. `risks-decisions` — the full decision register, then the tier-appropriate seam record (thirteen-row ledger at `FULL`/`STANDARD`; applicable-seam notes at `LEAN`), then critical risks, deferrals, factual unknowns, and blockers, clearly distinguished. Lead the section with the `ASSUMED` decisions under a heading that says they were chosen on the reader's behalf and need confirming; a reader who opens the report and reads nothing else must still see what was assumed for them. Give every `DEC-*` its own anchor, its affected IDs as links, and its cost to reverse.
+5. `applicability-research` — the twelve-dimension ledger at `FULL`/`STANDARD`, or the bounded applicability profile and applicable dimensions at `LEAN`, followed by the question register and source records at the selected depth.
 6. `domain-model` — actors, permissions, entities, ownership, relationships, data boundaries, and external effects.
-7. `lifecycles` — state diagrams, authoritative transition tables, terminal states, recovery paths, and closure-walk results.
+7. `lifecycles` — authoritative transition tables or flow descriptions, terminal states, recovery paths, closure-walk results, and any tier-required diagrams.
 8. `flows` — every `FLOW-*`, including nominal, alternate, failure, retry, duplicate, timeout, cancellation, reversal, recovery, feedback, and operational-signal paths where applicable.
 9. `requirements-invariants` — atomic `REQ-*` and `INV-*` records with acceptance thresholds, consequences, enforcement, and proof methods.
 10. `coverage-ledger` — one row per in-scope requirement and invariant, with linked flows, states or transitions, sources, packet owner, implementation state, evidence status, evidence reference, proof method, and notes.
@@ -109,7 +109,7 @@ Do not report the run complete until the final checks pass or the exact failure 
 2a. Confirm every `DEC-*` in `contract.md` appears in the report with its status, and that the `ASSUMED` set in the report matches the `ASSUMED` set in the completion response exactly. A decision present in the contract but absent from the report is the precise failure this report exists to prevent.
 3. Confirm every referenced stable ID resolves to one canonical record and one internal HTML target.
 4. Confirm all fifteen required section IDs exist once and in the fixed order.
-5. Confirm every state table and diagram describes the same `TRN-*` set and no non-terminal state is an unexplained dead end.
+5. Confirm every state table and any generated diagram describe the same `TRN-*` set and no non-terminal state is an unexplained dead end.
 6. Confirm packets, dependencies, readiness, deferrals, and next action match `implementation-plan.md` and the packet files.
 7. Confirm every evidence claim has a matching `verification.md` reference and named evidence surface.
 8. Open the file locally with networking disabled; inspect desktop, 320-pixel responsive, keyboard, and print views.

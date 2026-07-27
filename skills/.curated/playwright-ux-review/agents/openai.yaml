@@ -1,4 +1,4 @@
 interface:
   display_name: "Playwright UX Review"
-  short_description: "Route- and flow-complete UI/UX/E2E audit with durable evidence"
-  default_prompt: "Use $playwright-ux-review to test every route and critical user flow on desktop and mobile, prove outcomes and recovery, and save an orchestrator-ready UI/UX/E2E report with developer-ready fixes."
+  short_description: "Targeted, flow, or broad UI/UX/E2E browser review"
+  default_prompt: "Use $playwright-ux-review at the smallest declared scope that answers the request: TARGETED for one route or claim, FLOW for one journey, and BROAD-LAUNCH only for explicit full coverage."

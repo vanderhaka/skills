@@ -23,4 +23,4 @@ Every slice records actor/trigger, behavior, invariant, intentional change, pres
 
 Delegate only when active policy permits and independent work reduces risk/time. Every brief states role, exact goal, standards, scope, write boundary, context, required evidence, and report format. Obey current model routing. Never parallelize shared git, lockfiles, migrations/DB, deploys, generated files, overlapping writes, or tests sharing mutable state. The coordinator integrates, verifies, and owns the verdict.
 
-For a planned execution, continue dependency-ready required slices until done/skipped/blocked unless the user set a slice limit. A blocked slice does not stop independent safe slices.
+For a planned execution, complete the named or first selected dependency-ready slice and stop by default. Continue through all required slices only when the user explicitly asks for broad, all-slices, or keep-going execution. A blocked slice does not stop independent safe slices during an explicitly broad run.

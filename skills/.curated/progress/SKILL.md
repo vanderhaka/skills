@@ -1,13 +1,13 @@
 ---
 name: progress
-description: Discover and ship one high-value improvement in an existing product. Use when the user says progress, make progress, find and ship the best improvement, or continue a progress run, and the product target still needs evidence-based discovery plus one approval before feature-orchestrator execution.
+description: Discover and ship one high-value improvement in an existing product. Use when the user says progress, make progress, find and ship the best improvement, or continue a progress run, and the product target still needs evidence-based discovery plus one approval before proportionate delivery.
 ---
 
 # Progress
 
 ## Outcome
 
-Find one worthwhile, non-overlapping product improvement, get one approval, then hand the accepted outcome to `feature-orchestrator` for complete delivery. `progress` owns target discovery, the approval boundary, and cross-worktree conflict detection. It does not create a second execution system.
+Find one worthwhile, non-overlapping product improvement, get one approval, then use the smallest safe delivery path. A bounded low-risk outcome may run directly in the main chat; broad, shared-boundary, or high-risk work hands the accepted outcome to `feature-orchestrator`. `progress` owns target discovery, the approval boundary, and cross-worktree conflict detection. It does not create a second execution system.
 
 Do not use it for a named feature, accepted issue set, one narrow fix, pure review, or chat-only planning. Route those directly to the appropriate execution or review skill.
 
@@ -16,7 +16,7 @@ Do not use it for a named feature, accepted issue set, one narrow fix, pure revi
 Keep only:
 
 - `plans/progress-registry.md` — local coordination for concurrent progress runs.
-- `plans/<slug>/plan.md` — one canonical `plan.md` after approval, owned by `feature-orchestrator`.
+- `plans/<slug>/plan.md` — one canonical `plan.md` only when the approved outcome needs orchestrated multi-slice delivery, owned by `feature-orchestrator`.
 
 The registry is local-only unless the user explicitly approves committing it. Add these patterns to `.git/info/exclude` when needed:
 
@@ -88,20 +88,28 @@ Ask once for approval because choosing the product target is material. Do not as
 
 Before presenting the recommendation, record a `proposed` registry entry. After approval, re-read the registry and mark it `approved`.
 
-## Stage 4: Isolated Delivery Setup
+## Stage 4: Choose The Delivery Path
 
 After approval:
 
-1. Create or reuse one sibling worktree at `../<repo-name>-<slug>` on `codex/<slug>`.
-2. Preserve every unrelated dirty or staged change.
-3. Mark the registry entry `active`.
-4. Load `feature-orchestrator`.
-5. Create or reuse `plans/<slug>/plan.md` using its current graph contract.
-6. Record the approved goal, previous intended behavior, intentional change, boundaries, conflict result, worktree/branch, acceptance signal, proof needs, and demo path in that plan.
+1. Classify the approved outcome as `bounded` or `orchestrated`.
+2. Use `bounded` only when the outcome is one low-risk, independently verifiable slice with no migration, provider mutation, destructive data path, auth/permission boundary, money movement, or unsafe overlap with current work.
+3. For `bounded`, work in the current checkout when its state and ownership are safe. Use a sibling worktree only when isolation protects existing work; do not create one merely because this skill was invoked.
+4. For `orchestrated`, create or reuse one sibling worktree at `../<repo-name>-<slug>` on `codex/<slug>`, load `feature-orchestrator`, and create or reuse `plans/<slug>/plan.md` using its graph contract.
+5. Preserve every unrelated dirty or staged change and mark the registry entry `active`.
+6. For orchestrated delivery, record the approved goal, previous intended behavior, intentional change, boundaries, conflict result, worktree/branch, acceptance signal, proof needs, and demo path in the plan.
 
-## Stage 5: Feature-Orchestrator Handoff
+## Stage 5: Deliver The Approved Outcome
 
-The approved work now runs entirely through `feature-orchestrator`:
+For a bounded outcome, keep one owner in the main chat:
+
+- state the observable acceptance signal and nearby behaviour to preserve;
+- implement the smallest coherent change using existing patterns;
+- handle only evidenced, common, or costly failure paths relevant to the changed boundary;
+- run focused verification plus any relevant rendered or boundary check; and
+- stop after the approved outcome is proven. Do not create graph, worker, plan, review, or report artifacts for this path.
+
+For an orchestrated outcome, run entirely through `feature-orchestrator`:
 
 - complete its Intake, Graph plan, and Plan grill before any worker launch;
 - make each graph node one independently completable delivery slice;
@@ -116,7 +124,7 @@ The registry reserves boundaries; it does not schedule workers. A blocked slice 
 
 ## Stage 6: Delivery Proof
 
-Apply `feature-orchestrator` final proof. At minimum reconcile:
+Apply proof matched to the selected delivery path. For bounded delivery, prove the approved acceptance signal, nearby preserved behaviour, and any relevant rendered or boundary result. For orchestrated delivery, apply `feature-orchestrator` final proof and reconcile:
 
 - every accepted requirement and slice;
 - targeted and relevant repo checks;
@@ -132,4 +140,4 @@ If verified work should be committed and pushed, use `cap`; `progress` itself do
 
 ## Completion Gate
 
-Finish only when the registry is reconciled, the approved outcome has a terminal `feature-orchestrator` verdict, the demo/proof boundary is honest, and exactly one next action is named.
+Finish only when the registry is reconciled, the approved outcome has accepted evidence from the bounded path or a terminal `feature-orchestrator` verdict, the demo/proof boundary is honest, and exactly one next action is named.

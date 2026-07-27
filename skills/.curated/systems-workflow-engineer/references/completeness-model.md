@@ -1,8 +1,8 @@
 # Completeness Model
 
-Use the twelve dimensions as a coverage frame, not a feature checklist. A dimension is complete when all requirements made applicable by the system's scope are addressed or explicitly deferred.
+Use the twelve dimensions as a reasoning frame, not a feature checklist. A dimension is complete when all requirements made applicable by the system's scope are addressed or explicitly deferred.
 
-Record a verdict for every dimension in a ledger (`DIM-01`…`DIM-12`, `APPLICABLE` or `NOT_APPLICABLE`, one-line rationale) in `research.md` — or in `contract.md` at `LEAN` depth. The ledger is what makes the sweep checkable: an unlisted dimension is an unswept dimension, not an inapplicable one.
+At `FULL` and `STANDARD`, record a verdict for every dimension in a ledger (`DIM-01`…`DIM-12`, `APPLICABLE` or `NOT_APPLICABLE`, one-line rationale). At `LEAN`, use the same frame but record only materially applicable dimensions plus one bounded-scope rationale; do not manufacture twelve rows of `NOT_APPLICABLE` entries.
 
 ## 1. Destination and actors
 

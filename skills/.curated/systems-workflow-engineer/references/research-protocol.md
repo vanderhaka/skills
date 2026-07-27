@@ -2,7 +2,7 @@
 
 Use this protocol before fixing the system contract. Research establishes applicable requirements; it does not choose the product on the user's behalf.
 
-Apply it at the recorded depth tier: at `LEAN`, compress the protocol to the applicability profile, the question register, and the dimension ledger, keeping source records only for claims that materially set a requirement.
+Apply it at the recorded depth tier. `FULL` and `STANDARD` retain the twelve-row dimension ledger. At `LEAN`, use the applicability profile and question register, then record only materially applicable dimensions, requirements, and decisions in `contract.md`; keep source records only for external claims that materially set a requirement.
 
 ## 1. Build the applicability profile
 
@@ -72,13 +72,13 @@ Record `NOT_APPLICABLE` only with a short rationale. Record `UNKNOWN` when evide
 
 ## 6. Finish research with a requirement map
 
-Open the map with the dimension ledger — one line per completeness dimension:
+At `FULL` and `STANDARD`, open the map with the dimension ledger — one line per completeness dimension:
 
 ```text
 DIM-01..DIM-12 | APPLICABLE or NOT_APPLICABLE | one-line rationale
 ```
 
-Then, for every `APPLICABLE` dimension, list:
+At `LEAN`, omit the exhaustive table and start with a short scope rationale plus the dimensions that materially apply. For every recorded `APPLICABLE` dimension, list:
 
 - externally sourced requirements;
 - project-specific requirements;

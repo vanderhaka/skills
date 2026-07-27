@@ -68,28 +68,28 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `constructive-criticism` — maximum-effort verified critique of any work at any scale, producing a fix-ready report with an execution contract and a paste-ready handoff prompt.
 - `dashboard-ui-ux` — dense SaaS dashboard design and critique guidance with collapsible sidebars, card contrast, table tooling, chart interactions, and browser proof.
 - `fallow` — run read-only Fallow structural analysis for JS/TS reviews and report required evidence.
-- `feature-orchestrator` — end-to-end feature delivery orchestration through one canonical dependency graph and plan file, with intake-grill, graph-plan, plan-grill, worker, integrator, and proof stages packaged as references.
+- `feature-orchestrator` — broad multi-slice feature delivery through one canonical dependency graph, with a bounded no-plan/no-agent path when explicitly invoked for one low-risk outcome.
 - `grill-me` — interview the user about a plan or design until reaching shared understanding, with a docs mode that keeps `CONTEXT.md`, ADRs, and feature decision docs current as decisions resolve.
 - `git-repo-sync` — safely synchronize committed Git work between two computers through shared remotes.
 - `handoff` — write or resume concise project handoffs without overwriting repo conventions.
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
-- `playwright-ux-review` — run route- and flow-complete UI/UX/E2E audits with fresh browser evidence and durable regression contracts.
+- `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch UI/UX/E2E audits with fresh browser evidence.
 - `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
-- `progress` — discover the best real product improvement, get one approval, then execute through a fresh worktree, dependency graph, self-QA, and a demo-ready delivery package.
+- `progress` — discover the best real product improvement, get one approval, then use bounded direct delivery or full orchestration according to scope and risk.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic prototypes to answer design/state questions before production implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through local, deployment, and live evidence without crossing deployment authority boundaries.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
-- `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one or more feature slices while preserving invariants, including a `plan-only` mode for dependency-ordered slice plans.
+- `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one requested feature slice while preserving invariants, with broader continuation only when explicit.
 - `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
 - `seo-offpage-execute` — explicit-only execution of one owner-approved external SEO queue action with lifecycle evidence and no inflated backlink claim.
 - `sentry-investigation` — investigate Sentry errors with a narrow, read-first, secret-safe workflow.
 - `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
 - `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
 - `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.
-- `systems-workflow-engineer` — design, diagnose, or repair complete web and software systems through researched lifecycle contracts, traceable coverage, and builder-ready delivery graphs.
+- `systems-workflow-engineer` — design, diagnose, or repair complete systems through risk-tiered lifecycle contracts, from genuinely lean internal-tool coverage to full high-risk proof.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
 - `ui-ux-fix-sweep` — repair an evidence-backed UX audit in controlled slices and verify every accepted finding.
 - `ux-persona-review` — run evidence-backed UX and usability audits through 15 persona lenses, with route maps, screenshots, persona notes, findings JSON, and a prioritized UX review report.

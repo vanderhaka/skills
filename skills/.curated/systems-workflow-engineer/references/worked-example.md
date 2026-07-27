@@ -6,7 +6,7 @@ One filled-in record of each type, drawn from a single small system: **invoice p
 
 ```text
 Mode: DESIGN (user asked for a build-ready spec; no implementation authorised)
-Depth: STANDARD — single provider, but real money movement; source records kept for Stripe claims only.
+Depth: FULL — real money movement; complete decision, seam, lifecycle, evidence, and report contracts apply even with one provider.
 ```
 
 ## Dimension ledger excerpt (`research.md`)
@@ -200,7 +200,7 @@ Refunds (PKT-04); operator notifications (excluded, DIM-10).
 ## DESIGN complete — invoice payment via Stripe Checkout
 
 **Outcome:** build-ready contract for checkout, fulfilment, expiry, and refund lifecycles with 14 requirements across 4 flows.
-**Mode & depth:** DESIGN, STANDARD — single provider but real money movement.
+**Mode & depth:** DESIGN, FULL — real money movement requires the full safety contract even with one provider.
 **Destination:** operators send invoices; clients pay by card; records reconcile against Stripe exactly.
 **Coverage:** 0 PROVEN / 0 PARTIAL / 14 MISSING / 0 CONTRADICTED / 0 UNKNOWN / 2 OUT_OF_SCOPE
 **Decisions:** 5 RESOLVED / 3 ASSUMED / 1 OPEN / 1 DEFERRED

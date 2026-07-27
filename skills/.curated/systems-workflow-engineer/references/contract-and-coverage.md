@@ -22,7 +22,7 @@ TRN-ID | From state | Command or event | Preconditions | Atomic effects | To sta
 
 ### State diagrams
 
-Render each entity's state machine as a Mermaid diagram derived from the transition table. The table is authoritative: regenerate the diagram whenever a state or transition changes; never hand-edit the diagram into disagreement.
+At `FULL`, render each material entity state machine as a Mermaid diagram derived from the transition table. At `STANDARD`, render diagrams for stateful workflows where the visual improves lifecycle review. At `LEAN`, a compact transition table or flow description is sufficient. Whenever a diagram exists, the table is authoritative: regenerate the diagram whenever a state or transition changes; never hand-edit the diagram into disagreement.
 
 ```mermaid
 stateDiagram-v2
@@ -96,13 +96,13 @@ An `ASSUMED` decision never silently becomes `RESOLVED` through time, repetition
 
 Requirements are easy to enumerate because someone asks for them. Decisions go missing because nobody asks.
 
-Prose reminders do not survive a long run. Thirteen seams follow, and `contract.md` must carry a **seam ledger** with one row for every one of them — the same discipline as the twelve-dimension ledger, and for the same reason: a checklist you fill cannot be skipped the way a principle you remember can.
+Prose reminders do not survive a long run. At `FULL` and `STANDARD`, `contract.md` carries a **seam ledger** with one row for every one of the thirteen seams. At `LEAN`, use the same seams as a reasoning frame but record only applicable seam decisions and one bounded-scope applicability note; the decision register remains mandatory.
 
 ```text
 SEAM-01..SEAM-13 | SWEPT or NOT_APPLICABLE | DEC IDs produced, or a one-line rationale
 ```
 
-A seam with no row is an unswept seam, not an inapplicable one. `SWEPT` with no `DEC-*` is legitimate only when the rationale says why this system genuinely forces no choice there — "not needed" is not a rationale. Build the ledger by walking every seam against the finished flows, not from memory of what you already wrote.
+For `FULL` and `STANDARD`, a seam with no row is unswept, not inapplicable. `SWEPT` with no `DEC-*` is legitimate only when the rationale says why this system genuinely forces no choice there — "not needed" is not a rationale. Build the ledger by walking every seam against the finished flows, not from memory of what you already wrote.
 
 Most missed decisions in system work sit in one of these:
 
@@ -120,7 +120,7 @@ Most missed decisions in system work sit in one of these:
 - `SEAM-12` **State edges:** whether a terminal state can be reopened, what happens to work in flight when a parent is cancelled, and whether rescheduling is a distinct path from cancel-and-rebook — they usually differ in who pays.
 - `SEAM-13` **Scope edges:** what the system deliberately will not do, and what a user will therefore do manually.
 
-Every seam gets a ledger row whether or not it produced a decision. Silence is indistinguishable from an oversight, and the ledger is what removes the silence.
+At `FULL` and `STANDARD`, every seam gets a ledger row whether or not it produced a decision. At `LEAN`, every applicable seam decision must still be explicit, but impossible or irrelevant seams do not need empty rows.
 
 ### End-to-end flows
 
@@ -194,8 +194,8 @@ Then run the decision closure check, which fails the freeze rather than producin
 - every `DEC-*` has a terminal status, or is `OPEN` with a named blocker and the work it blocks;
 - every `DEC-*` names what it affects, and each ID it names resolves;
 - every requirement or invariant whose wording would change under a different answer cites its `DEC-*`;
-- the seam ledger exists in `contract.md` and carries a row for all thirteen seams, each `SWEPT` with its `DEC-*` IDs or `NOT_APPLICABLE` with a specific rationale — a missing row fails the freeze exactly as a missing coverage row does;
+- at `FULL` and `STANDARD`, the seam ledger exists in `contract.md` and carries all thirteen rows, each `SWEPT` with its `DEC-*` IDs or `NOT_APPLICABLE` with a specific rationale; at `LEAN`, applicable seam decisions and the bounded-scope applicability note are present;
 - every `ASSUMED` decision has a validation point and appears in the completion response;
 - no decision was recorded as `RESOLVED` without the user actually answering it.
 
-Walk the seams once more against the finished flows before freezing. A decision found at this point is the check working; a decision found after the build is the failure this skill exists to prevent.
+Walk the tier-appropriate seams once more against the finished flows before freezing. A decision found at this point is the check working; a decision found after the build is the failure this skill exists to prevent.

@@ -2,9 +2,9 @@
 
 Design, diagnose, or repair complete web and software systems through one traceable contract.
 
-Use this skill when a product such as an invoicing tool, CRM, operational dashboard, booking system, or internal workflow needs more than a feature list. It researches applicable requirements, models full lifecycles and failure paths, identifies gaps, and produces a dependency-ordered implementation plan with builder-ready packets. Every run also compiles the canonical artifacts into one consistent, self-contained `system-contract.html` report for human review and handoff. Depth scales with risk: a small internal tool gets a `LEAN` pass, a money-moving system gets the full ceremony.
+Use this skill when a product such as an invoicing tool, CRM, operational dashboard, booking system, or internal workflow needs more than a feature list. It researches applicable requirements, models lifecycles and failure paths, identifies gaps, and produces a dependency-ordered implementation plan. Depth scales with risk: a small internal tool gets a genuinely `LEAN` contract and coverage pass, while money, permissions, regulated data, or irreversible operations get the full artifact and proof contract.
 
-The Markdown contract and coverage ledger remain authoritative. The HTML report is a required compiled view with linked traceability IDs, coverage status, lifecycle models, implementation packets, evidence, risks, and next actions; it never upgrades evidence or changes contract meaning.
+The Markdown contract and coverage ledger remain authoritative. `system-contract.html` is required at `FULL`, generated for `STANDARD` when a durable audit/handoff needs it, and optional at `LEAN`. Whenever produced, it is a strict compiled view that never upgrades evidence or changes contract meaning.
 
 Its sharpest edge is the decision register. Specs usually fail not because a requirement was missed but because someone quietly chose a rounding rule, a permission, or a failure posture and nobody saw it until the build was wrong. Every choice made on your behalf is recorded as a `DEC-*`, marked `ASSUMED`, and listed back to you in the completion response and the report — so the things you never got asked about are the first thing you read, not something you discover later.
 
