@@ -1,0 +1,4 @@
+interface:
+  display_name: "Responsive Delegation"
+  short_description: "Delegate work while staying available"
+  default_prompt: "Use $responsive-delegation to delegate substantive work while staying available, keeping ownership disjoint and approvals with the user."

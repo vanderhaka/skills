@@ -247,6 +247,21 @@ class FeatureOrchestratorContractTests(unittest.TestCase):
         self.assertIn("Execution mistake inside a slice", outcome_evals)
 
 
+class ResponsiveDelegationContractTests(unittest.TestCase):
+    def test_contract_stays_small_and_preserves_user_approval(self):
+        folder = ROOT / "skills" / ".curated" / "responsive-delegation"
+        skill = (folder / "SKILL.md").read_text(encoding="utf-8")
+
+        self.assertIn('reasoning_effort: "low"', skill)
+        self.assertIn('fork_turns: "none"', skill)
+        self.assertIn('reasoning_effort: "medium"', skill)
+        self.assertIn('"high"', skill)
+        self.assertIn("Tell leaf workers not to delegate", skill)
+        self.assertIn("Keep approvals and unresolved decisions with the user", skill)
+        self.assertFalse((folder / "references").exists())
+        self.assertFalse((folder / "scripts").exists())
+
+
 class OrchestratorEcosystemContractTests(unittest.TestCase):
     @staticmethod
     def read(skill: str, relative: str = "SKILL.md") -> str:

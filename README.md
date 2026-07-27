@@ -85,6 +85,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic prototypes to answer design/state questions before production implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through local, deployment, and live evidence without crossing deployment authority boundaries.
+- `responsive-delegation` — keep the main chat available while substantive, independent work runs with disjoint ownership and user-held approvals.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one requested feature slice while preserving invariants, with broader continuation only when explicit.
 - `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.

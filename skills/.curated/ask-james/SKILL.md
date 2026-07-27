@@ -42,6 +42,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic experiments before real implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
+- `responsive-delegation` — keep the main chat available while independent delegated work runs with disjoint ownership and user-held approvals.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
 - `safe-feature-slice` — plan and execute risky or narrow feature slices safely, including `plan-only` mode for a planning-only dependency-ordered slice plan.
 - `seo-loop` — run evidence-gated MEASURE, ACT, REMEDIATE, OFFPAGE, or STRATEGY SEO work.
