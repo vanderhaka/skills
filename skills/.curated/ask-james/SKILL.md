@@ -47,7 +47,6 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `seo-loop` — run evidence-gated MEASURE, ACT, REMEDIATE, OFFPAGE, or STRATEGY SEO work.
 - `seo-offpage-execute` — explicitly execute one owner-approved queued external SEO action.
 - `sentry-investigation` — investigate Sentry errors with narrow, read-first, secret-safe evidence.
-- `skill-repo-maintainer` — create, validate, scrub, and publish public-safe skill folders.
 - `skill-rev` — review skill repo changes and push/pull/sync installed skills with the repo.
 - `sonnet-handoff` — coordinate an explicitly requested Claude/Sonnet coding handoff when that runtime is available.
 - `systems-workflow-engineer` — research and model a complete web/software system, diagnose lifecycle gaps, and produce a traceable builder-ready delivery graph.
@@ -119,9 +118,9 @@ Use `write-goals` when the user wants a durable Codex `/goal` objective or needs
 
 Use `pp` when the user wants a copy-paste prompt created, improved, or critiqued without carrying out its underlying task.
 
-Use `skill-repo-maintainer` when creating, editing, publishing, or public-safety-checking skills.
-
-Use `skill-rev` when reviewing skill repo changes before push, pulling skill updates onto a device, or syncing installed skills with the repo.
+Use `skill-rev` when creating, editing, reviewing, publishing, or
+public-safety-checking skills, pulling updates onto a device, or syncing
+installed skills with the repo.
 
 Use `sentry-investigation` when the user wants to investigate Sentry issues, production exceptions, stack traces, event IDs, error rates, or whether a suspected fix stopped an error.
 

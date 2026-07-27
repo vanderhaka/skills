@@ -2,10 +2,11 @@
 
 ## What This Skill Does
 
-`skill-rev` is the review and distribution flow for this skills repo. It checks
-pending skill changes before they are pushed, and it keeps the installed skill
-copies on each device (`~/.codex/skills` and `~/.claude/skills`) in step with
-the repo — push your changes up from one machine, pull them down on another.
+`skill-rev` is the authoring, review, and distribution flow for this skills
+repo. It checks pending skill changes before they are pushed, and it keeps the
+installed skill copies on each device (`~/.codex/skills` and
+`~/.claude/skills`) in step with the repo — push your changes up from one
+machine, pull them down on another.
 
 ## Modes
 
@@ -21,6 +22,7 @@ the repo — push your changes up from one machine, pull them down on another.
 
 ## Use It When
 
+- You are creating, restructuring, or public-safety-checking a skill.
 - You are about to push skill changes to `vanderhaka/skills`.
 - You are on another device and want the latest skills pulled and installed.
 - You want a dated audit covering every curated skill.
@@ -30,6 +32,8 @@ the repo — push your changes up from one machine, pull them down on another.
 
 The review side runs the repo validators, public-safety audit, diff whitespace
 check, changed script syntax checks, and a timestamped all-skill audit snapshot.
+When creating or restructuring a package, it also owns folder shape,
+invocation metadata, resource placement, public conversion, and install notes.
 
 The distribution side (`scripts/sync_installed_skills.py`) mirrors every curated
 skill into the installed dirs, removes skills retired from the repo, and tracks
@@ -46,10 +50,11 @@ Git mutation stays with `cap`: skill-rev never stages, commits, or pushes.
 - Installed-skill sync results per directory (installed/updated/removed).
 - Clear next action.
 
-## Not For
+## Boundary
 
-Use `cap` when you want the reviewed work committed and pushed. Use
-`skill-repo-maintainer` when creating or restructuring a public skill package.
+`skill-rev` owns creating, restructuring, validating, and
+public-safety-checking a public skill package. Use `cap` when you want the
+reviewed work committed and pushed.
 
 ## Install
 

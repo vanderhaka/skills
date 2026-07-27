@@ -1,15 +1,15 @@
 ---
 name: skill-rev
-description: Review and distribution flow for vanderhaka/skills. Modes — no args runs the full pre-push review, "push" runs pre-push checks then hands to cap and syncs installed skills after the push lands, "pull" pulls (or clones) the repo on this device then syncs installed skills, "sync" mirrors the curated skills into ~/.codex/skills and ~/.claude/skills. Use when skills are about to be pushed, when pulling skill updates onto a device, when checking whether repo skills are updated, or when installed local skills should match the repo catalog.
+description: Create, review, public-safety-check, and distribute skills in vanderhaka/skills. Modes — no args runs the full pre-push review, "push" runs pre-push checks then hands to cap and syncs installed skills after the push lands, "pull" pulls (or clones) the repo on this device then syncs installed skills, and "sync" mirrors curated skills into ~/.codex/skills and ~/.claude/skills. Use when creating or editing a public skill, preparing skill changes to push, updating a device, or checking installed-skill parity.
 ---
 
 # Skill Rev
 
 ## Role
 
-Run the review and distribution flow for this skills repository. This skill
-checks whether skill changes are shaped, documented, installable, and
-public-safe before handoff to `cap`, and keeps the installed skill copies on
+Run the authoring, review, and distribution flow for this skills repository.
+This skill checks whether skill changes are shaped, documented, installable,
+and public-safe before handoff to `cap`, and keeps installed skill copies on
 this device (`~/.codex/skills` and `~/.claude/skills`) in step with the repo.
 
 This is intentionally smaller than `cap` for git mutation: it never stages,
@@ -35,6 +35,13 @@ mode keyword; ignore case.
 Any other argument text is extra context (for example a skill name to focus on),
 not a mode.
 
+## Authoring Flow
+
+When creating, restructuring, or converting a skill, apply
+[`references/authoring.md`](references/authoring.md) first. Then run the normal
+Pre-Push Review below. Do not load the authoring reference for an ordinary
+pull, sync, or unchanged-package audit.
+
 ## Pre-Push Review
 
 Use this before pushing changes to `vanderhaka/skills`.
@@ -58,11 +65,14 @@ git diff --cached --stat
    - `SKILL.md` stays lean; move long detail into `references/` when practical.
    - root `README.md` lists newly added curated skills.
 
+   For a new or substantially restructured public skill, apply
+   [`references/public-safety-checklist.md`](references/public-safety-checklist.md).
+
 4. Run the repo checks:
 
 ```bash
 python3 scripts/validate_skills.py
-python3 skills/.curated/skill-repo-maintainer/scripts/audit_skill_repo.py .
+python3 skills/.curated/skill-rev/scripts/audit_skill_repo.py .
 git diff --check
 ```
 

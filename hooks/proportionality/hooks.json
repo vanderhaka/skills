@@ -1,0 +1,16 @@
+{
+  "description": "Proportionate implementation guidance for coding prompts.",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.codex/hooks/vanderhaka/proportionality.py\"",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

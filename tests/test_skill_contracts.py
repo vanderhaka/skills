@@ -28,9 +28,13 @@ snapshot = load_module(
     "skill_audit_snapshot",
     ROOT / "skills" / ".curated" / "skill-rev" / "scripts" / "skill_audit_snapshot.py",
 )
+skill_sync = load_module(
+    "sync_installed_skills",
+    ROOT / "skills" / ".curated" / "skill-rev" / "scripts" / "sync_installed_skills.py",
+)
 public_audit = load_module(
     "audit_skill_repo",
-    ROOT / "skills" / ".curated" / "skill-repo-maintainer" / "scripts" / "audit_skill_repo.py",
+    ROOT / "skills" / ".curated" / "skill-rev" / "scripts" / "audit_skill_repo.py",
 )
 
 
@@ -113,6 +117,28 @@ class SnapshotTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as raised:
                 snapshot.run(["git", "fetch", "origin", "main"], Path(temp), check=True)
         self.assertNotIn("token-secret", str(raised.exception))
+
+
+class SkillSyncTests(unittest.TestCase):
+    def test_directory_without_skill_file_is_treated_as_retired(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            curated = root / "curated"
+            installed = root / "installed"
+            (curated / "active").mkdir(parents=True)
+            (curated / "active" / "SKILL.md").write_text("active", encoding="utf-8")
+            (curated / "retired" / "scripts").mkdir(parents=True)
+            (installed / "retired").mkdir(parents=True)
+            (installed / skill_sync.MANIFEST_NAME).write_text(
+                json.dumps({"skills": ["retired"]}), encoding="utf-8"
+            )
+
+            actions = skill_sync.sync_dir(curated, installed, update_only=False, dry_run=False)
+
+            self.assertEqual(["retired"], actions["removed"])
+            self.assertFalse((installed / "retired").exists())
+            manifest = json.loads((installed / skill_sync.MANIFEST_NAME).read_text(encoding="utf-8"))
+            self.assertNotIn("retired", manifest["skills"])
 
 
 class InventoryTests(unittest.TestCase):

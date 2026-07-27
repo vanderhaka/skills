@@ -55,6 +55,10 @@ scripts/
 templates/
 └── basic-skill/
     └── SKILL.md
+hooks/
+└── proportionality/
+    ├── user_prompt_submit.py
+    └── install.py
 ```
 
 The **Curated Skills** list below is the human-facing publication inventory. The folder set is executable truth, and `scripts/validate_skills.py` requires that every published folder appears exactly once in that list and in `ask-james` inventory mode.
@@ -86,8 +90,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
 - `seo-offpage-execute` — explicit-only execution of one owner-approved external SEO queue action with lifecycle evidence and no inflated backlink claim.
 - `sentry-investigation` — investigate Sentry errors with a narrow, read-first, secret-safe workflow.
-- `skill-repo-maintainer` — maintain and public-safety-check this skills repository.
-- `skill-rev` — review and distribution flow: pre-push review, and `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
+- `skill-rev` — create, public-safety-check, review, and distribute skills, with `push`/`pull`/`sync` modes that keep installed `~/.codex/skills` and `~/.claude/skills` in step with the repo.
 - `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.
 - `systems-workflow-engineer` — design, diagnose, or repair complete systems through risk-tiered lifecycle contracts, from genuinely lean internal-tool coverage to full high-risk proof.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
@@ -101,7 +104,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 From this repository:
 
 ```bash
-$skill-installer install https://github.com/vanderhaka/skills/tree/main/skills/.curated/skill-repo-maintainer
+$skill-installer install https://github.com/vanderhaka/skills/tree/main/skills/.curated/skill-rev
 ```
 
 Or with the installer helper:
@@ -109,7 +112,7 @@ Or with the installer helper:
 ```bash
 python3 ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py \
   --repo vanderhaka/skills \
-  --path skills/.curated/skill-repo-maintainer
+  --path skills/.curated/skill-rev
 ```
 
 Restart Codex after installing new skills.
@@ -123,7 +126,25 @@ Restart Codex after installing new skills.
 
 ```bash
 python3 scripts/validate_skills.py
-python3 skills/.curated/skill-repo-maintainer/scripts/audit_skill_repo.py .
+python3 skills/.curated/skill-rev/scripts/audit_skill_repo.py .
 ```
 
 5. Review public safety before pushing.
+
+## Proportionality Prompt Hook
+
+The optional user-level `UserPromptSubmit` hook gives ordinary coding work a
+`BOUNDED`, `STANDARD`, or `FULL` implementation depth without changing the
+original prompt. `STANDARD` is the normal target; high-risk and genuinely broad
+work keeps its complete safety and proof requirements.
+
+Install it on this machine:
+
+```bash
+python3 hooks/proportionality/install.py
+```
+
+For another machine, pull this repository, run the same installer, then start
+a new Codex task and review/trust the command in Hooks settings or with
+`/hooks`. Exact clone, pull, and install commands are in
+[`hooks/proportionality/README.md`](hooks/proportionality/README.md).

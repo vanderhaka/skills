@@ -1,4 +1,4 @@
 interface:
   display_name: "Skill Rev"
-  short_description: "Review skill changes and sync installed skills with the repo"
-  default_prompt: "Run a skill-rev review with a dated audit snapshot. Use $skill-rev push to review then hand off to cap and sync installed skills after the push, $skill-rev pull to update this device's checkout and installed skills, and $skill-rev sync to mirror curated skills into ~/.codex/skills and ~/.claude/skills."
+  short_description: "Create, review, and sync public skills"
+  default_prompt: "Use $skill-rev to create or review public-safe skill changes with a dated audit snapshot. Use push to review then hand off to cap and sync after the push, pull to update this device, and sync to mirror curated skills into ~/.codex/skills and ~/.claude/skills."

@@ -1,6 +1,7 @@
 # Public Safety Checklist
 
-Use this checklist before publishing a skills repository or moving local skills into a public repo.
+Use this checklist before publishing this skills repository or moving a local
+skill into it.
 
 ## Blockers
 
@@ -23,23 +24,15 @@ Replace:
 
 ## Keep
 
-Keep:
-
-- General workflow logic.
-- Validation commands.
-- Public documentation links.
-- Reusable scripts with no embedded credentials or private endpoints.
-- Examples that are synthetic, minimal, and clearly fake.
+Keep general workflow logic, validation commands, public documentation links,
+reusable credential-free scripts, and synthetic examples.
 
 ## Final Check
 
-From the repo root, run the root validator (when the repo has one) and this skill's audit script:
+From the repo root:
 
 ```bash
 python3 scripts/validate_skills.py
-python3 skills/.curated/skill-repo-maintainer/scripts/audit_skill_repo.py .
+python3 skills/.curated/skill-rev/scripts/audit_skill_repo.py .
 git status --short
 ```
-
-Adjust the audit script path to wherever this skill's `scripts/audit_skill_repo.py` lives in the target repo.
-

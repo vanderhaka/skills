@@ -24,7 +24,7 @@ RISK_PATTERNS = {
 
 SKIP_DIRS = {
     ".git",
-    ".skill-audits",  # ignored local review evidence, not a publishable package
+    ".skill-audits",
     "node_modules",
     ".next",
     "dist",

@@ -58,7 +58,9 @@ def load_manifest(installed_dir: Path) -> dict:
 
 
 def sync_dir(curated: Path, installed_dir: Path, update_only: bool, dry_run: bool) -> dict:
-    repo_skills = sorted(p.name for p in curated.iterdir() if p.is_dir())
+    repo_skills = sorted(
+        p.name for p in curated.iterdir() if p.is_dir() and (p / "SKILL.md").is_file()
+    )
     manifest = load_manifest(installed_dir)
     # First run: infer managed set from folders that match repo skill names.
     managed = set(manifest["skills"]) | {
