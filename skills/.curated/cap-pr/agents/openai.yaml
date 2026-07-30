@@ -1,0 +1,6 @@
+interface:
+  display_name: "Cap PR"
+  short_description: "Verify, repair, and auto-merge a safe PR"
+  default_prompt: "Use $cap-pr to verify this change, open a PR, repair attributable failures, and auto-merge it when every gate passes."
+policy:
+  allow_implicit_invocation: false

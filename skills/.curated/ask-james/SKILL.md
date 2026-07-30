@@ -24,6 +24,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 
 - `ask-james` — dispatch broad or ambiguous work to the right curated skill.
 - `cap` — verify, exact-stage, commit, and push intended work safely.
+- `cap-pr` — verify, repair, auto-merge, and clean up intended work through a guarded GitHub pull request.
 - `code-review` — harsh correctness, safety, test, and maintainability review, including `one` mode (single biggest issue) and `strict` mode (thermo-nuclear maintainability scrutiny).
 - `codebase-design` — design deeper modules, cleaner interfaces, seams, adapters, and test surfaces.
 - `constructive-criticism` — maximum-effort verified critique of any work product at any scale, producing a fix-ready report and handoff prompt.
@@ -112,6 +113,8 @@ Use `launch-critical-sweep` when the decision is go-live readiness or catastroph
 ### Finish, Handoff, And Skill Repo Work
 
 Use `cap` when the user wants checks, exact staging, commit, push, deploy watch, or "finish this safely."
+
+Use `cap-pr` when the user wants GitHub CI, review rules, or merge queues to gate a change before automatic merge and cleanup.
 
 Use `handoff` when the user wants to wrap the session or create next-session continuity.
 

@@ -67,6 +67,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 
 - `ask-james` — dispatch broad or ambiguous work to the right curated skill with one recommendation and one optional alternative.
 - `cap` — check, repair safe verification failures, commit exact intended files, and push safely, with fast/dry-run/verify/only/watch/release modes.
+- `cap-pr` — verify, open, repair, auto-merge, and clean up a change through a guarded GitHub pull request.
 - `codebase-design` — shared architecture discipline for deep modules, clean interfaces, seams, adapters, and test surfaces.
 - `code-review` — harsh unified code review workflow for PRs, diffs, changed files, or plans, including `one` mode for a single high-impact finding and `strict` mode for thermo-nuclear maintainability scrutiny.
 - `constructive-criticism` — maximum-effort verified critique of any work at any scale, producing a fix-ready report with an execution contract and a paste-ready handoff prompt.
