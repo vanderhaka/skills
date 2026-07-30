@@ -114,11 +114,11 @@ Completion criterion: the PR is read back as `MERGED`, or the run stops with a n
 
 Only after the exact PR is read back as `MERGED`, read [post-merge cleanup](references/cleanup.md) completely and run its helper with the intended base, exact PR head branch, and final guarded head SHA.
 
-The helper may remove only this run's clean linked worktree and exact merged PR branches. It must independently re-read GitHub state, refuse mismatches or another open PR using the branch, avoid broad worktree pruning, never force-remove a worktree, and verify the target registration and refs are gone. The primary checkout is retained and unrelated worktrees remain untouched.
+The helper may remove only this run's clean linked worktree and exact merged PR branches. If the only dirt is reproducible generated output classified during scope review, preserve every exact artifact outside the worktree with hashes and a manifest before cleanup. Unknown, tracked, secret-like, or partially classified dirt remains a stop. The helper must independently re-read GitHub state, refuse mismatches or another open PR using the branch, avoid broad worktree pruning, never force-remove a worktree, and verify the target registration and refs are gone. The primary checkout is retained and unrelated worktrees remain untouched.
 
 If the PR merged but cleanup is blocked, do not call the whole run unmerged. Report `merged; cleanup blocked`, the retained path or branch, and the exact reason.
 
-Completion criterion: the merged linked worktree is no longer registered, its exact local and remote PR branches are absent, and unrelated worktrees are unchanged; or every safely retained item is named.
+Completion criterion: the merged linked worktree is no longer registered, its exact local and remote PR branches are absent, preserved artifacts have a reported bundle and manifest, and unrelated worktrees are unchanged; or every safely retained item is named.
 
 ## Hard Stops
 

@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Remove only the completed Cap PR branch and its clean linked worktree."""
+"""Preserve exact generated artifacts, then clean a completed Cap PR worktree."""
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -85,6 +88,168 @@ def is_clean(repo: Path) -> bool:
         "-z",
         "--untracked-files=all",
     ).stdout
+
+
+def dirty_entries(repo: Path) -> dict[str, str]:
+    output = run(
+        repo,
+        "status",
+        "--porcelain=v1",
+        "-z",
+        "--untracked-files=all",
+    ).stdout
+    entries: dict[str, str] = {}
+    for raw in output.split("\0"):
+        if not raw:
+            continue
+        if len(raw) < 4 or raw[2] != " ":
+            raise CleanupBlocked("could not safely parse current worktree status")
+        entries[raw[3:]] = raw[:2]
+    return entries
+
+
+def is_secret_like(path: Path) -> bool:
+    names = {part.lower() for part in path.parts}
+    filename = path.name.lower()
+    return (
+        any(name.startswith(".env") for name in names)
+        or any(
+            marker in filename
+            for marker in ("credential", "private-key", "private_key", "secret", "token")
+        )
+        or path.suffix.lower() in {".key", ".pem", ".p12", ".pfx"}
+        or filename in {"id_rsa", "id_ed25519"}
+    )
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def artifact_bundle_path(
+    repo: Path,
+    expected_head: str,
+    expected_head_sha: str,
+    artifact_root: Path | None,
+) -> Path:
+    if artifact_root is None:
+        codex_home = Path(
+            os.environ.get("CODEX_HOME") or Path.home() / ".codex"
+        )
+        artifact_root = codex_home / "artifacts" / "cap-pr"
+    safe_head = re.sub(r"[^A-Za-z0-9._-]+", "-", expected_head).strip("-")
+    base = artifact_root.expanduser().resolve() / repo.name
+    candidate = base / f"{safe_head}-{expected_head_sha[:8]}"
+    suffix = 2
+    while candidate.exists():
+        candidate = base / f"{safe_head}-{expected_head_sha[:8]}-{suffix}"
+        suffix += 1
+    return candidate
+
+
+def preserve_generated_artifacts(
+    repo: Path,
+    paths: list[Path],
+    *,
+    expected_head: str,
+    expected_head_sha: str,
+    artifact_root: Path | None,
+) -> dict[str, Any] | None:
+    entries = dirty_entries(repo)
+    if not entries:
+        if paths:
+            raise CleanupBlocked("preserve paths were supplied but the worktree is clean")
+        return None
+    if not paths:
+        raise CleanupBlocked("current worktree is dirty; cleanup made no changes")
+
+    tracked_or_modified = {
+        path: state for path, state in entries.items() if state != "??"
+    }
+    if tracked_or_modified:
+        raise CleanupBlocked(
+            "tracked or modified files remain; generated-artifact preservation is unsafe"
+        )
+
+    requested: dict[str, Path] = {}
+    for requested_path in paths:
+        source_candidate = (
+            requested_path
+            if requested_path.is_absolute()
+            else repo / requested_path
+        )
+        if source_candidate.is_symlink():
+            raise CleanupBlocked(
+                f"preserve path is a symlink: {requested_path}"
+            )
+        source = source_candidate.resolve()
+        try:
+            relative = source.relative_to(repo)
+        except ValueError as error:
+            raise CleanupBlocked(
+                f"preserve path is outside the current worktree: {requested_path}"
+            ) from error
+        if not source.is_file():
+            raise CleanupBlocked(
+                f"preserve path is not a regular file: {requested_path}"
+            )
+        if is_secret_like(relative):
+            raise CleanupBlocked(
+                f"refusing to archive secret-like path: {relative}"
+            )
+        requested[relative.as_posix()] = source
+
+    if set(requested) != set(entries):
+        missing = sorted(set(entries) - set(requested))
+        extra = sorted(set(requested) - set(entries))
+        detail = []
+        if missing:
+            detail.append(f"unclassified dirty paths: {', '.join(missing)}")
+        if extra:
+            detail.append(f"paths not reported dirty: {', '.join(extra)}")
+        raise CleanupBlocked("; ".join(detail))
+
+    bundle = artifact_bundle_path(
+        repo,
+        expected_head,
+        expected_head_sha,
+        artifact_root,
+    )
+    manifest_entries = []
+    for relative, source in sorted(requested.items()):
+        destination = bundle / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        source_hash = sha256(source)
+        shutil.copy2(source, destination)
+        if sha256(destination) != source_hash:
+            raise RuntimeError(f"artifact copy verification failed: {relative}")
+        source.unlink()
+        manifest_entries.append(
+            {
+                "original_path": relative,
+                "preserved_path": str(destination),
+                "bytes": destination.stat().st_size,
+                "sha256": source_hash,
+            }
+        )
+
+    manifest = {
+        "source_worktree": str(repo),
+        "head_branch": expected_head,
+        "head_sha": expected_head_sha,
+        "files": manifest_entries,
+    }
+    manifest_path = bundle / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
+    return {
+        "bundle": str(bundle),
+        "manifest": str(manifest_path),
+        "files": manifest_entries,
+    }
 
 
 def read_pr(repo: Path, pr: str) -> dict[str, Any]:
@@ -171,6 +336,8 @@ def cleanup(
     expected_head: str,
     expected_head_sha: str,
     open_prs: list[dict[str, Any]],
+    preserve_paths: list[Path] | None = None,
+    artifact_root: Path | None = None,
 ) -> dict[str, Any]:
     repo = Path(
         run(repo, "rev-parse", "--show-toplevel").stdout.strip()
@@ -218,15 +385,24 @@ def cleanup(
         )
     if run(repo, "rev-parse", "HEAD").stdout.strip() != expected_head_sha:
         raise CleanupBlocked("current worktree HEAD differs from the merged PR head")
-    if not is_clean(repo):
-        raise CleanupBlocked("current worktree is dirty; cleanup made no changes")
-
     local_sha = local_ref_sha(primary, expected_head)
     if local_sha != expected_head_sha:
         raise CleanupBlocked("local head branch differs from the merged PR head")
     remote_sha = remote_ref_sha(primary, expected_head)
     if remote_sha is not None and remote_sha != expected_head_sha:
         raise CleanupBlocked("remote head branch moved after the merged PR")
+
+    preserved_artifacts = preserve_generated_artifacts(
+        repo,
+        preserve_paths or [],
+        expected_head=expected_head,
+        expected_head_sha=expected_head_sha,
+        artifact_root=artifact_root,
+    )
+    if not is_clean(repo):
+        raise RuntimeError(
+            "worktree changed while artifacts were being preserved; cleanup stopped"
+        )
 
     target_is_primary = repo == primary
     worktree_removed = False
@@ -310,6 +486,7 @@ def cleanup(
         "local_branch_deleted": local_branch_deleted,
         "local_branch_forced": local_branch_forced,
         "remote_branch_deleted": remote_branch_deleted,
+        "preserved_artifacts": preserved_artifacts,
         "unrelated_worktrees_remaining": len(remaining) - 1,
     }
 
@@ -321,6 +498,14 @@ def main() -> int:
     parser.add_argument("--base", required=True)
     parser.add_argument("--head-branch", required=True)
     parser.add_argument("--head-sha", required=True)
+    parser.add_argument(
+        "--preserve-generated",
+        action="append",
+        type=Path,
+        default=[],
+        metavar="PATH",
+        help="exact untracked generated file to preserve outside the worktree",
+    )
     args = parser.parse_args()
 
     try:
@@ -333,6 +518,7 @@ def main() -> int:
             expected_head=args.head_branch,
             expected_head_sha=args.head_sha,
             open_prs=open_prs,
+            preserve_paths=args.preserve_generated,
         )
     except (CleanupBlocked, RuntimeError, json.JSONDecodeError) as error:
         print(json.dumps({"status": "blocked", "reason": str(error)}, indent=2))

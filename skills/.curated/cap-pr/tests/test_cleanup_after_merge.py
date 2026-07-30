@@ -156,6 +156,54 @@ class CleanupAfterMergeTests(unittest.TestCase):
 
         self.assert_feature_untouched()
 
+    def test_preserves_exact_generated_artifacts_then_cleans(self) -> None:
+        output = self.linked / "output" / "preview.pdf"
+        output.parent.mkdir()
+        output.write_bytes(b"generated preview")
+        artifact_root = Path(self.temp.name) / "artifacts"
+
+        result = MODULE.cleanup(
+            self.linked,
+            pr_data=self.pr_data,
+            expected_base="main",
+            expected_head="codex/feature",
+            expected_head_sha=self.head_sha,
+            open_prs=[],
+            preserve_paths=[Path("output/preview.pdf")],
+            artifact_root=artifact_root,
+        )
+
+        preserved = result["preserved_artifacts"]
+        preserved_file = Path(preserved["files"][0]["preserved_path"])
+        self.assertFalse(self.linked.exists())
+        self.assertEqual(preserved_file.read_bytes(), b"generated preview")
+        self.assertTrue(Path(preserved["manifest"]).is_file())
+        self.assertTrue(result["worktree_removed"])
+        self.assertTrue(result["local_branch_deleted"])
+        self.assertTrue(result["remote_branch_deleted"])
+
+    def test_unclassified_dirty_path_blocks_artifact_preservation(self) -> None:
+        output = self.linked / "output"
+        output.mkdir()
+        (output / "preview.pdf").write_bytes(b"generated preview")
+        (self.linked / "notes.txt").write_text("user-authored\n")
+
+        with self.assertRaisesRegex(MODULE.CleanupBlocked, "unclassified"):
+            MODULE.cleanup(
+                self.linked,
+                pr_data=self.pr_data,
+                expected_base="main",
+                expected_head="codex/feature",
+                expected_head_sha=self.head_sha,
+                open_prs=[],
+                preserve_paths=[Path("output/preview.pdf")],
+                artifact_root=Path(self.temp.name) / "artifacts",
+            )
+
+        self.assert_feature_untouched()
+        self.assertTrue((self.linked / "notes.txt").is_file())
+        self.assertTrue((output / "preview.pdf").is_file())
+
     def test_open_pr_state_blocks_before_mutation(self) -> None:
         self.pr_data["state"] = "OPEN"
         self.pr_data["mergedAt"] = None

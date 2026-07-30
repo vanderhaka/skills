@@ -95,6 +95,8 @@
         {"type": "regex", "file": "SKILL.md", "pattern": "Merge is not deployment or production proof"},
         {"type": "regex", "file": "SKILL.md", "pattern": "Clean Up The Merged PR State"},
         {"type": "regex", "file": "references/cleanup.md", "pattern": "Removes only the current linked worktree"},
+        {"type": "regex", "file": "references/cleanup.md", "pattern": "verifies its SHA-256 digest"},
+        {"type": "regex", "file": "references/cleanup.md", "pattern": "Unknown or user-authored dirt remains a hard stop"},
         {"type": "regex", "file": "references/cleanup.md", "pattern": "primary checkout is never removed"},
         {"type": "regex", "file": "references/cleanup.md", "pattern": "Unrelated worktrees and branches stay registered and untouched"}
       ]

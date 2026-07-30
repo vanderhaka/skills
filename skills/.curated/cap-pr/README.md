@@ -16,7 +16,7 @@ The skill is explicit-only because invocation authorizes commits, pushes, PR cre
 - It never force-pushes, bypasses branch protection, disables checks, or weakens tests.
 - It does not mutate another worktree or resolve ambiguous competing intent automatically.
 - It stops for unrelated failures, product decisions, permission problems, destructive work, or unexpected PR state.
-- It removes only its exact clean linked worktree and merged PR branches after GitHub reads the PR back as `MERGED`.
+- It preserves exact reproducible generated artifacts with hashes and a manifest, then removes only its clean linked worktree and merged PR branches after GitHub reads the PR back as `MERGED`.
 
 ## Install
 
