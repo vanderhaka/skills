@@ -1,0 +1,4 @@
+interface:
+  display_name: "Short-Form Video Ad"
+  short_description: "Plan and produce short-form video ads"
+  default_prompt: "Use $short-form-video-ad in plan mode to create a timed, reviewable storyboard first. Use render mode only after explicit storyboard, provider, attempt-count, and cost approval."

@@ -37,6 +37,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch audits with fresh browser evidence.
+- `portrait-turnaround` — create a consistent 3x3 video-reference grid with six head angles and three expressions.
 - `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
 - `progress` — discover one high-value non-conflicting product improvement, get one approval, then use direct bounded delivery or feature-orchestrator according to scope and risk.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
@@ -46,6 +47,8 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `responsive-delegation` — keep the main chat available while independent delegated work runs with disjoint ownership and user-held approvals.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
 - `safe-feature-slice` — plan and execute risky or narrow feature slices safely, including `plan-only` mode for a planning-only dependency-ordered slice plan.
+- `scene-turnaround` — create a consistent 2x2 environment grid from four inward-facing corner cameras.
+- `short-form-video-ad` — plan, adapt, render, or quality-check short-form video ads through a storyboard-first workflow and controlled provider handoff.
 - `seo-loop` — run evidence-gated MEASURE, ACT, REMEDIATE, OFFPAGE, or STRATEGY SEO work.
 - `seo-offpage-execute` — explicitly execute one owner-approved queued external SEO action.
 - `sentry-investigation` — investigate Sentry errors with narrow, read-first, secret-safe evidence.
@@ -93,6 +96,10 @@ Use `codebase-design` when the task is mainly about module shape, architecture v
 Use `prototype` when the next best step is a disposable UI or logic experiment to answer a design, state, data-shape, or workflow question before full implementation.
 
 Use `dashboard-ui-ux` when the ask is dashboard, admin-panel, or analytics UI design, critique, or tactical polish — layout, tables, KPI cards, charts, sidebars, filters, or a mock-data dashboard proof. For whole-feature dashboard delivery, route to `feature-orchestrator` and apply `dashboard-ui-ux` as the UI standard.
+
+Use `scene-turnaround` when the user wants a room, set, location, or environment shown from four spatially consistent corner viewpoints for image or video reference.
+
+Use `short-form-video-ad` when the user wants a short-form ad concept, timed storyboard, video-generation package, Higgsfield handoff, placement adaptation, or creative QA.
 
 ### Issues, Reviews, And Bugs
 

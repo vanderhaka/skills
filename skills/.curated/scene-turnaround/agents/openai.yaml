@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scene Turnaround"
+  short_description: "Create a planned four-view scene reference"
+  default_prompt: "Use $scene-turnaround to create a top-down geometry plate from my scene description, then use that plate as a reference for a consistent 2x2 grid with one inward-facing view from each corner."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Portrait Turnaround"
+  short_description: "Create a 3x3 identity and expression sheet"
+  default_prompt: "Use $portrait-turnaround to turn my appearance and expression description into a consistent 3x3 reference grid for video generation."

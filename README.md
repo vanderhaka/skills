@@ -80,6 +80,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
 - `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch UI/UX/E2E audits with fresh browser evidence.
+- `portrait-turnaround` — turn a described look into a consistent 3x3 video-reference grid with six head angles and three expressions.
 - `pp` — create, improve, or critique a copy-paste prompt without executing the underlying task.
 - `progress` — discover the best real product improvement, get one approval, then use bounded direct delivery or full orchestration according to scope and risk.
 - `prompt-action` — revalidate evidence and complete a scoped fix with proportionate proof.
@@ -89,6 +90,8 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `responsive-delegation` — keep the main chat available while substantive, independent work runs with disjoint ownership and user-held approvals.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one requested feature slice while preserving invariants, with broader continuation only when explicit.
+- `scene-turnaround` — turn a scene description into a consistent 2x2 grid with one inward-facing view from each corner.
+- `short-form-video-ad` — plan, adapt, render, and quality-check short-form video ads with storyboard-first approval and controlled Higgsfield handoff.
 - `seo-loop` — project-agnostic SEO growth loop v2 with MEASURE, ACT, REMEDIATE, OFFPAGE, and STRATEGY modes, gated by measurement health, demand, attribution, and owner-action holds.
 - `seo-offpage-execute` — explicit-only execution of one owner-approved external SEO queue action with lifecycle evidence and no inflated backlink claim.
 - `sentry-investigation` — investigate Sentry errors with a narrow, read-first, secret-safe workflow.

@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "storyboard_id": "example-product-proof-v1",
+  "status": "draft",
+  "concept": {
+    "name": "Problem to proof",
+    "promise": "Show the product benefit in one clear action.",
+    "hook": "Open on the user's problem.",
+    "narrative": "hook-problem-demonstration-proof-cta"
+  },
+  "master": {
+    "ratio": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "duration_s": 15
+  },
+  "platforms": ["meta-reels", "tiktok-in-feed", "youtube-shorts"],
+  "claims": [
+    {
+      "claim_id": "claim-benefit-1",
+      "text": "Approved product benefit.",
+      "status": "supported",
+      "evidence_ref": "evidence-benefit-1"
+    }
+  ],
+  "rights": [
+    {
+      "asset_id": "product-reference-1",
+      "kind": "product-image",
+      "status": "approved",
+      "allowed_uses": ["paid-social", "synthetic-editing", "composition"]
+    }
+  ],
+  "shots": [
+    {
+      "shot_id": "s01",
+      "start_s": 0,
+      "end_s": 3,
+      "purpose": "Hook with the user problem.",
+      "source_strategy": "generate",
+      "visual_action": "A person notices the problem and reacts naturally.",
+      "framing_camera_motion": "Handheld medium close-up with a small push-in.",
+      "voiceover_dialogue": "Still dealing with this?",
+      "on_screen_text": {"exact_copy": "Still dealing with this?", "composition_only": true},
+      "sound": {"voiceover": true, "music_mood": "light tension"},
+      "safe_zone_notes": "Keep face and product inside the center safe area.",
+      "generation_spec": {
+        "positive_prompt": "A natural handheld vertical product-ad shot. One adult notices a common everyday problem and reacts with mild frustration. Medium close-up, realistic light, small camera push-in, no spoken dialogue.",
+        "negative_constraints": ["text", "logo", "watermark", "distorted hands"],
+        "minimum_duration_s": 3,
+        "reference_asset_ids": []
+      },
+      "required_rights": [],
+      "qa_intent": ["natural reaction", "no embedded text", "plausible hands"]
+    },
+    {
+      "shot_id": "s02",
+      "start_s": 3,
+      "end_s": 11,
+      "purpose": "Demonstrate the approved benefit.",
+      "source_strategy": "generate",
+      "visual_action": "The person uses the product and the benefit is visible.",
+      "framing_camera_motion": "Close product insert followed by a medium reveal.",
+      "voiceover_dialogue": "Here is the simple fix.",
+      "on_screen_text": {"exact_copy": "The simple fix", "composition_only": true},
+      "sound": {"voiceover": true, "music_mood": "confident"},
+      "safe_zone_notes": "Keep the product and hands clear of UI overlays.",
+      "generation_spec": {
+        "positive_prompt": "A vertical commercial demonstration. An adult uses the supplied product correctly. Start with a close product insert, then reveal the successful use in a medium shot. Realistic materials and hands. No text or logos rendered in the scene.",
+        "negative_constraints": ["text", "logo", "watermark", "changed product geometry"],
+        "minimum_duration_s": 8,
+        "reference_asset_ids": ["product-reference-1"]
+      },
+      "required_rights": ["product-reference-1"],
+      "qa_intent": ["product geometry stable", "benefit shown without exaggeration", "plausible hands"]
+    },
+    {
+      "shot_id": "s03",
+      "start_s": 11,
+      "end_s": 15,
+      "purpose": "Deliver proof and CTA with an exact end card.",
+      "source_strategy": "motion-graphics",
+      "visual_action": "Use the approved static product image and exact brand card.",
+      "framing_camera_motion": "Deterministic product scale and hard cut to the end card.",
+      "voiceover_dialogue": "See how it works.",
+      "on_screen_text": {"exact_copy": "See how it works", "composition_only": true},
+      "sound": {"voiceover": true, "music_mood": "resolved"},
+      "safe_zone_notes": "Place CTA and logo inside every requested placement safe zone.",
+      "required_rights": ["product-reference-1"],
+      "qa_intent": ["exact CTA", "exact brand asset", "legible end card"]
+    }
+  ],
+  "approvals": [],
+  "open_questions": ["Replace example claims and assets with the authorized campaign inputs."]
+}
