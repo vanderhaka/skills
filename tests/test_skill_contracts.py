@@ -120,6 +120,26 @@ class SnapshotTests(unittest.TestCase):
 
 
 class SkillSyncTests(unittest.TestCase):
+    def test_changed_symlinked_skill_replaces_link_without_touching_target(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            curated = root / "curated"
+            installed = root / "installed"
+            linked = root / "linked-skill"
+            (curated / "active").mkdir(parents=True)
+            (curated / "active" / "SKILL.md").write_text("new", encoding="utf-8")
+            linked.mkdir()
+            (linked / "SKILL.md").write_text("old", encoding="utf-8")
+            installed.mkdir()
+            (installed / "active").symlink_to(linked, target_is_directory=True)
+
+            actions = skill_sync.sync_dir(curated, installed, update_only=False, dry_run=False)
+
+            self.assertEqual(["active"], actions["updated"])
+            self.assertFalse((installed / "active").is_symlink())
+            self.assertEqual("new", (installed / "active" / "SKILL.md").read_text(encoding="utf-8"))
+            self.assertEqual("old", (linked / "SKILL.md").read_text(encoding="utf-8"))
+
     def test_directory_without_skill_file_is_treated_as_retired(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

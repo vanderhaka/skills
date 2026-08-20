@@ -86,7 +86,10 @@ def sync_dir(curated: Path, installed_dir: Path, update_only: bool, dry_run: boo
         managed.add(name)
         if not dry_run:
             if dest.is_dir():
-                shutil.rmtree(dest)
+                if dest.is_symlink():
+                    dest.unlink()
+                else:
+                    shutil.rmtree(dest)
             shutil.copytree(src, dest)
 
     # Retired: previously managed, no longer in the repo.
@@ -95,7 +98,10 @@ def sync_dir(curated: Path, installed_dir: Path, update_only: bool, dry_run: boo
         if dest.is_dir():
             actions["removed"].append(name)
             if not dry_run:
-                shutil.rmtree(dest)
+                if dest.is_symlink():
+                    dest.unlink()
+                else:
+                    shutil.rmtree(dest)
         managed.discard(name)
 
     if not dry_run:
