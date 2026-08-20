@@ -1,0 +1,4 @@
+interface:
+  display_name: "Run Gauntlet"
+  short_description: "Build and judge work against real bars"
+  default_prompt: "Use $run-gauntlet to briefly scope and prepare a controlled UI and UX improvement loop."

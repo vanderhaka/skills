@@ -88,6 +88,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `prototype` — build disposable UI or logic prototypes to answer design/state questions before production implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through local, deployment, and live evidence without crossing deployment authority boundaries.
 - `responsive-delegation` — keep the main chat available while substantive, independent work runs with disjoint ownership and user-held approvals.
+- `run-gauntlet` — build a controlled quality loop with independent builders, blind critics, and direct evidence against a named quality bar.
 - `ripple` — diagnose one reported bug or one planned business-rule/invariant change, then run a strict, findings-first, read-only ripple sweep, with bug mode and logic mode.
 - `safe-feature-slice` — safety-first workflow for planning, building, continuing, or reviewing one requested feature slice while preserving invariants, with broader continuation only when explicit.
 - `scene-turnaround` — turn a scene description into a consistent 2x2 grid with one inward-facing view from each corner.

@@ -45,6 +45,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `prototype` — build disposable UI or logic experiments before real implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
 - `responsive-delegation` — keep the main chat available while independent delegated work runs with disjoint ownership and user-held approvals.
+- `run-gauntlet` — build a controlled quality loop with independent builders, blind critics, and direct evidence against a named quality bar.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
 - `safe-feature-slice` — plan and execute risky or narrow feature slices safely, including `plan-only` mode for a planning-only dependency-ordered slice plan.
 - `scene-turnaround` — create a consistent 2x2 environment grid from four inward-facing corner cameras.
@@ -108,6 +109,8 @@ Use `issue-fix-strategy` when the user has a messy issue list, review findings, 
 Use `playwright-ux-review` for a named route/visual claim (`TARGETED`), a named journey with recovery/postcondition proof (`FLOW`), or explicit every-route/full/launch coverage (`BROAD-LAUNCH`).
 
 Use `code-review` when the user asks for review, audit, merge readiness, harsh maintainability critique, branch/diff review, or implementation-plan review.
+
+Use `run-gauntlet` when the user wants a controlled improvement loop with independent builders, fresh blind critics, and direct evidence against a named UI, UX, engineering, writing, or research quality bar.
 
 Use `ripple` in bug mode when one concrete bug may imply sibling bugs nearby, or the user asks what else could break in the same pattern.
 
