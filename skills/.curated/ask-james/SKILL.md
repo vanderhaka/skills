@@ -34,6 +34,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `grill-me` — interview a plan or design until material decisions are clear, including docs mode to keep `CONTEXT.md`/ADRs current as decisions resolve.
 - `git-repo-sync` — safely synchronize committed Git work between two computers.
 - `handoff` — write or resume concise next-session project handoffs.
+- `invariant-audit` — prevent and verify cross-layer feature failures across authority, gates, side effects, state, outputs, tests, packaging, and evidence claims.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch audits with fresh browser evidence.
@@ -74,13 +75,15 @@ If the user only asked for advice, stop after the recommendation. If the user as
 
 Use `systems-workflow-engineer` before feature execution when the user needs a whole product or operational system researched and specified end to end, wants an existing CRM/invoicing/workflow system diagnosed for lifecycle gaps, or needs a low-judgement builder plan grounded in one traceable contract.
 
-Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/plan.md`, or "keep going until complete" execution.
+Use `feature-orchestrator` when the user wants a complete feature, broad multi-slice fix, many agents coordinated, canonical `plans/<feature-slug>/plan.md`, or "keep going until complete" execution. For T1/T2 or cross-layer features, it invokes `invariant-audit prevent` during intake and `invariant-audit verify` during final proof.
 
 Use `progress` when the product target still needs evidence-based discovery, active-work conflict checks, and one approval. It uses bounded direct delivery for one low-risk slice and `feature-orchestrator` for broad or high-risk work.
 
-Use `safe-feature-slice` when the work is one narrow feature/fix or a small risky slice touching money, permissions, ownership, destructive actions, state transitions, webhooks, migrations, integrations, or customer-visible records.
+Use `safe-feature-slice` when the work is one narrow feature/fix or a small risky slice touching money, permissions, ownership, destructive actions, state transitions, webhooks, migrations, integrations, generated artifacts, delivery, retention, or customer-visible records. For T1/T2 or cross-layer work, it invokes invariant prevention before implementation and invariant verification before completion.
 
 Use `safe-feature-slice` in `plan-only` mode when the user explicitly wants planning only and no implementation yet.
+
+Use `invariant-audit` in `prevent` mode when the immediate task is to define the authoritative business/safety contract, side-effect gates, output parity, business keys, and semantic proof obligations before risky implementation. Use it in `verify` mode when the immediate task is a strictly read-only fixed-target audit of an already-built cross-layer feature.
 
 ### Decisions Before Work
 
@@ -108,7 +111,9 @@ Use `issue-fix-strategy` when the user has a messy issue list, review findings, 
 
 Use `playwright-ux-review` for a named route/visual claim (`TARGETED`), a named journey with recovery/postcondition proof (`FLOW`), or explicit every-route/full/launch coverage (`BROAD-LAUNCH`).
 
-Use `code-review` when the user asks for review, audit, merge readiness, harsh maintainability critique, branch/diff review, or implementation-plan review.
+Use `code-review` when the user asks for general review, audit, merge readiness, harsh maintainability critique, branch/diff review, or implementation-plan review. It invokes `invariant-audit verify` as a specialist lane when a T1/T2 change crosses material boundaries.
+
+Use `invariant-audit verify` directly when the central question is whether original scope, approved decisions, gates, side effects, state machines, generated outputs, delivery channels, tests, packaging, and completion claims agree end to end.
 
 Use `run-gauntlet` when the user wants a controlled improvement loop with independent builders, fresh blind critics, and direct evidence against a named UI, UX, engineering, writing, or research quality bar.
 
@@ -154,8 +159,10 @@ Also viable: <one alternative or "None">
 
 - Prefer `issue-fix-strategy` before planning when the input is a pile of findings.
 - Prefer `grill-me` in docs mode before graph planning when product/domain decisions need to survive the chat.
+- Prefer `invariant-audit prevent` before implementation when a material rule crosses providers, persistence, state, outputs, delivery, retention, or proof harnesses.
 - Prefer `feature-orchestrator` for whole-feature execution.
 - Prefer `progress` before `feature-orchestrator` when the product target still needs discovery and one approval.
 - Prefer `safe-feature-slice` for one risky slice.
+- Prefer `invariant-audit verify` before completion when green local tests may not prove the full cross-layer contract.
 - Prefer `cap` only after the work is ready to verify, commit, and push.
 - Prefer discussion over action when the source evidence is too weak to route safely.

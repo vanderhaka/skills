@@ -1,0 +1,4 @@
+interface:
+  display_name: "Invariant Audit"
+  short_description: "Prevent and verify cross-layer feature failures"
+  default_prompt: "Use $invariant-audit in prevent mode before risky cross-layer implementation to create the invariant ledger, side-effect and output-parity contracts, and semantic proof obligations. Use verify mode after implementation or before merge to freeze the exact target, independently reconstruct authority, run read-only evidence collection, and falsify safety, state, completeness, test quality, packaging, and completion claims."
