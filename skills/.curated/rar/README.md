@@ -1,23 +1,13 @@
 # RAR
 
-Review application flows, repair confirmed issues, and retain coverage across sessions.
+Review and repair application flows directly, with proportionate executable verification and a concise persistent record.
 
-## Use
+- `/rar direct <target>` covers the named flow and its connected behavior.
+- `/rar auto` explicitly requests a whole-repository review.
+- Review-only requests leave application code unchanged.
 
-- `/rar direct <target>` reviews a named flow and its connected parts.
-- `/rar auto` maps and reviews the whole repository.
-- A review-only request permits inspection and record updates without application changes.
+RAR recovers requirements, repository state, setup, access, verification needs and existing authorization before editing. It asks only for essential information or intent that remains unresolved, and continues independent work while blocked.
 
-RAR creates a completion checklist from the authorized scope. A worker subagent handles each item. A separate adversarial reviewer checks the result after the worker finishes. Failed reviews return to the worker. A new independent subagent checks the full scope before RAR can claim completion.
+The default is one agent with no mandatory review stages, HTML report, or new mapping infrastructure. Existing repository tooling instructions still apply. Concrete material risks or an explicit request can warrant independent review; the separate blind-audit-loop skill handles a full gauntlet.
 
-RAR requires Graft for structural mapping. It records coverage, findings, decisions, and evidence in `docs/rar.md`. A local HTML report at `docs/rar.html` shows progress and saves decision selections. Existing designated record paths take precedence.
-
-Unclear behaviour becomes a decision question. Missing resources become blockers. RAR continues independent work and reports partial or blocked status when required checks cannot pass. The skill does not grant commit, push, deployment, or external-action authority.
-
-## Install
-
-```text
-$skill-installer install https://github.com/vanderhaka/skills/tree/main/skills/.curated/rar
-```
-
-Start a new Codex session after installation. The workflow requires subagent support.
+Reuse the designated repository work record, otherwise `docs/rar.md`. Preserve decisions and unfinished work across sessions. Verify real user journeys and authoritative state where relevant, and distinguish local checks from deployment or provider proof. RAR itself grants no release or external-action authority.

@@ -45,7 +45,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `prompt-read` — run an evidence-first, strictly read-only investigation before deciding whether to change anything.
 - `prototype` — build disposable UI or logic experiments before real implementation.
 - `prove-production-fix` — verify an explicitly authorized production fix through deployment and live evidence.
-- `rar` — review and repair with a worker per checklist item, independent adversarial review, persistent coverage, and a final independent completion audit.
+- `rar` — review and repair directly with recovered requirements, proportionate executable proof, persistent context, and independent review when warranted.
 - `responsive-delegation` — keep the main chat available while independent delegated work runs with disjoint ownership and user-held approvals.
 - `run-gauntlet` — build a controlled quality loop with independent builders, blind critics, and direct evidence against a named quality bar.
 - `ripple` — diagnose one bug and sweep for sibling bugs (bug mode), or map the blast radius of a business/domain logic change (logic mode).
