@@ -4,13 +4,11 @@
 
 - Get the requested outcome working with the simplest maintainable solution that fits the existing system. During implementation, ask yourself: can you radically simplify the implementation without losing quality.
 - Add abstractions, dependencies, configuration or infrastructure only for a concrete current requirement.
-- Inspect the relevant baseline, keep edits scoped and stage only intended paths.
 
 ## Verification and completion
 
 - Run relevant existing checks and required project checks. Add tests for meaningful uncovered behavior or regression risks. Stop when the requested behavior works, relevant checks pass and material risks are covered.
-- For UI work, inspect the affected behavior and rendering using a suitable browser or native runtime. Match the breadth to the change and reuse existing evidence; a tool choice alone does not prove correctness.
-- For releases, verify the intended deployed revision and live behavior. Keep local checks, deployment and business results distinct.
+- For releases, verify the intended deployed revision and live behavior.
 
 ## Skill scope
 
