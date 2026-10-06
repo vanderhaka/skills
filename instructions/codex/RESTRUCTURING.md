@@ -1,55 +1,106 @@
-# Pass 2: stronger progressive disclosure
+# Three restructuring passes
 
-This staged draft applies `writing-for-agents` to the original 23 bullets and improves on pass 1. It changes no live configuration. `AGENTS.md` keeps authorizations, scope, secrets, user-work protection, proportionate evidence and communication visible on every branch. Three mandatory pointers disclose code, login/required consent and delegation procedures. Each target resolves in the directory containing `AGENTS.md`, independent of the task's working directory.
+The source was James's live `~/.codex/AGENTS.md` on 2026-10-07: 23 bullets,
+42 lines and 805 words. Its SHA-256 was
+`d0b676ecd7d980ae71d5f868731264b23962d909f605227734420930463296f7`.
+The live file was left untouched.
 
-The login authorization remains visible even before its reference is read. Credential and private-data protection remains visible during file inspection without login. Provider-only persistence, payment and change verification remains global, so it requires no coding trigger. The code pointer names Supabase work and Figma/SwiftUI translation explicitly to reach the provider-specific scope exceptions. The login pointer covers required consent as well as sign-in. The delegation pointer fires for substantial work even before an agent is selected, and again before any dispatch; simple tasks stay local.
+Three subagents made successive proposals, each building on the preceding pass.
+Each pass is a separate commit in this PR; the final files implement pass 3.
 
-## Disposition of all original bullets
+| Pass | Restructuring | AGENTS.md words | All operative files |
+| --- | --- | ---: | ---: |
+| Original | Every instruction always loaded | 805 | 805 |
+| 1: Prune | Consolidate repeated clauses; extract coding standards | 576 | 800 |
+| 2: Disclose | Add mandatory access and delegation references | 405 | 807 |
+| 3: Compact | Keep universal boundaries and three explicit read conditions | 227 | 758 |
 
-IDs match `work/sources/inventory.md`. None of the 23 original bullets is removed in full. Meaning moved behind a pointer remains an instruction, not optional reading.
+Counts use whitespace splitting, exclude human documentation, and are not token
+measurements. Pass 3 reduces the entry file by 71.8%. Most rules are relocated,
+so the whole package shrinks by 5.8%; shortening alone does not establish better
+adherence or lower runtime cost.
 
-| ID | Decision | Authoritative destination and retained meaning |
+## Remove repetition, disclose procedures
+
+The actual cuts consolidate wording already covered by another retained rule:
+
+- A concrete current requirement excludes speculative future-proofing; authorized
+  scope excludes unrelated cleanup.
+- Meaningful uncovered behavior or regression risk justifies tests; a file change
+  alone adds no reason.
+- One global proportionality rule replaces repeated verification reminders.
+- One no-renewed-permission rule covers general completion and routine login.
+- Recoverable failures include stale targets, overlays and individual tool failures.
+
+These are editorial equivalence judgments. Possible model-default no-ops, such as
+plain-English style and routine-choice autonomy, have not been tested against a
+fresh model; their meanings remain. No original bullet is discarded in full.
+
+The final entry keeps scope, privacy, user-work preservation, proportionality,
+communication and standing login permission visible. Explicit conditions require
+reading sibling files before the relevant work. UI verification, persistence,
+payments, provider changes and releases reach `CODING_STANDARDS.md` even when no
+code is edited. `ACCESS.md` handles sign-in and consent; `DELEGATION.md` handles
+substantial work and agent dispatch. Paths resolve beside the entry file.
+
+## Original-rule disposition
+
+IDs follow the original bullets in source order. Section names identify the
+retained authoritative destination; split rows preserve global boundaries while
+disclosing the procedure.
+
+| ID | Original intent | Final destination |
 | --- | --- | --- |
-| 01 | Moved | `CODING_STANDARDS.md` / Simple implementation. Preserves the simplest maintainable solution and the exact question: `can you radically simplify the implementation without losing quality.` |
-| 02 | Moved; duplicate sentence removed | `CODING_STANDARDS.md` / Simple implementation. Concrete current requirements remain the condition for abstractions, dependencies, configuration and infrastructure. This already excludes speculative future-proofing; unrelated cleanup remains outside the task limits in `AGENTS.md` / Boundaries. |
-| 03 | Retained; merged | `AGENTS.md` / Evidence and communication, first bullet. Preserves impact, exposure, reversibility, uncertainty, money/authentication/shared-surface/customer-data risks and lightweight treatment of reversible work. |
-| 04 | Moved; duplicate clause removed | `CODING_STANDARDS.md` / Verification and completion. Existing and required project checks, meaningful uncovered behavior/regression risks and the observable stop criterion remain. The removed file-change clause repeats the meaningful-risk condition. |
-| 05 | Retained; merged | `AGENTS.md` / Complete authorized work, first bullet. Routine choices come from task/context; material outcome/authorization/consequence uncertainty triggers a question while independent authorized work continues. |
-| 06 | Retained; merged | `AGENTS.md` / Complete authorized work. Completion through authorized delivery and no repeated permission/offering to continue sit in the first bullet. Recovery is co-located in the second bullet with 19. |
-| 07 | Retained | `AGENTS.md` / Boundaries, first bullet. Review-only and exact file/action limits remain, with all provider/purchase/spending/access/destructive-action exclusions and the missing-action-authorization clarification rule. |
-| 08 | Retained | `AGENTS.md` / Boundaries, second bullet. Preserves existing work, baseline inspection, scoped edits, intended-path staging and explicit authorization for discarding work, rewriting history or destructive Git operations. Keeping baseline inspection global also covers non-code edits. |
-| 09 | Moved with explicit trigger | `AGENTS.md` / Conditional references routes substantial work to `DELEGATION.md`, first bullet. Active assessment, a bounded independent task, useful delegation and productive main-agent work remain. |
-| 10 | Moved | `DELEGATION.md`, second bullet. Preserves the smallest useful team, usually one agent; distinct justified additions; difficulty-matched model/effort; and explicit user or skill model choices. |
-| 11 | Moved | `DELEGATION.md`, third bullet. Preserves concise bounded briefs, source links, fresh context for self-contained tasks, history only when needed, sufficient detail and edit/discovery separation. |
-| 12 | Retained and moved; duplicate clause removed | Simple work stays local in `AGENTS.md` / Conditional references. Agent/result reuse, justified review rounds and total setup/execution/coordination/verification economy move to `DELEGATION.md`, fourth bullet. Proportionate verification is already authoritative globally under 03. |
-| 13 | Retained and moved | Standing permission for needed logins with James's existing accounts remains in `AGENTS.md` / Boundaries, fourth bullet. Chrome, Google sign-in, LastPass/autofill and submission without separate confirmation move to `ACCESS.md`, steps 3–4. |
-| 14 | Moved | `ACCESS.md`, step 2. Preserves account resolution from task/domain/session/saved entry and all ambiguity, missing-credential, MFA, passkey and vault-unlock escalation conditions. |
-| 15 | Retained and moved | Secrets/private-data protection, masked checks and bounded reads remain always visible in `AGENTS.md` / Boundaries, third bullet. Domain verification moves to `ACCESS.md`, step 1, reached before credentials are used. |
-| 16 | Retained and moved; merged | `AGENTS.md` / Boundaries, fourth bullet authorizes necessary routine terms, required acceptance checkboxes and basic sign-in consent, and retains every optional-marketing/OAuth/account-change/purchase/subscription exclusion. `ACCESS.md`, step 4 performs the authorized acceptance and submission. Repeated login/account-selection permission is consolidated with 13–14. |
-| 17 | Retained; merged | `AGENTS.md` / Evidence and communication, first two bullets. Preserves direct verification, affected UI behavior/rendering, suitable runtime, proportional breadth, evidence reuse and tool-versus-proof distinction. |
-| 18 | Retained and moved | Durable-state verification for persistence, payments and provider changes and separation of local checks/deployment/business results remain in `AGENTS.md` / Evidence and communication, second bullet. Intended deployed revision/live behavior move to `CODING_STANDARDS.md` / Verification and completion under the explicit release trigger. |
-| 19 | Retained; merged | `AGENTS.md` / Complete authorized work, second bullet preserves recovery examples and precise blocker reporting. `AGENTS.md` / Boundaries, third bullet pairs recovery with respecting security controls and reporting only observed checks. |
-| 20 | Retained | `AGENTS.md` / Evidence and communication, third bullet. Plain English, direct sentences, concise updates, outcome/evidence/uncertainty and the specific Decision Card/ceremony/confidence-score rule all remain. Pass 1's assumed-default writing-style cut is restored. |
-| 21 | Moved | `CODING_STANDARDS.md` / Skill scope, first bullet, unchanged. The pointer specifically reaches actual Figma/SwiftUI translation. |
-| 22 | Moved | `CODING_STANDARDS.md` / Skill scope, second bullet, unchanged. The Supabase-work trigger reaches affected-service guidance even without code; database checks remain warranted rather than automatic for non-database edits. |
-| 23 | Moved | `CODING_STANDARDS.md` / Skill scope, third bullet, unchanged. Software verification reaches shared smoke/full-flow evidence and proportionate dev-server smoke checks. |
+| 01 | Simplest maintainable solution and exact simplification question | CODING_STANDARDS: Implement |
+| 02 | Current requirements only; no speculative additions or unrelated cleanup | CODING_STANDARDS: Implement; AGENTS scope |
+| 03 | Proportionate safeguards; money, authentication, shared surfaces and customer data | AGENTS |
+| 04 | Relevant checks, meaningful tests and observable completion | CODING_STANDARDS: Verify and finish |
+| 05 | Routine choices; material clarification; continue independent work | AGENTS |
+| 06 | Complete authorized work, recover and avoid renewed permission | AGENTS; coding completion; access submission |
+| 07 | Review-only and exact limits; separate authority for unrelated actions | AGENTS |
+| 08 | Preserve changes, inspect baseline, scope edits and stage intended paths | AGENTS; CODING_STANDARDS: Implement |
+| 09 | Consider bounded delegation during substantial work | DELEGATION |
+| 10 | Small justified team; appropriate model and effort; preserve explicit choices | DELEGATION |
+| 11 | Concise briefs, source links, context choices and separate ownership | DELEGATION |
+| 12 | Simple tasks local; reuse agents/results; justified reviews and total economy | AGENTS; DELEGATION; global proportionality |
+| 13 | Existing-account login permission; Chrome, Google, LastPass; submit and continue | AGENTS; ACCESS |
+| 14 | Resolve account; ask for ambiguity, missing credentials or user-only steps | ACCESS |
+| 15 | Verify domain; protect secrets and customer data; bounded masked reads | AGENTS; ACCESS |
+| 16 | Routine required consent allowed; optional consent and account/spend changes excluded | ACCESS |
+| 17 | Direct UI checks, suitable runtime, proportional breadth and reused evidence | CODING_STANDARDS: Verify and finish |
+| 18 | Durable provider state, deployed revision/live behavior and distinct evidence | CODING_STANDARDS: Verify and finish |
+| 19 | Recover tools; report exact blocker and smallest action; security and honest claims | AGENTS |
+| 20 | Plain concise English, evidence/uncertainty and proportionate Decision Cards | AGENTS |
+| 21 | Figma/SwiftUI guidance only for actual translation | CODING_STANDARDS: Skill scope, unchanged |
+| 22 | Supabase checks warranted by affected behavior; no automatic non-database query | CODING_STANDARDS: Skill scope, unchanged |
+| 23 | Reuse Vercel evidence; proportionate dev-server smoke check | CODING_STANDARDS: Skill scope, unchanged |
 
-## No-op assumptions and limits
+## Static routing review
 
-This pass removes no behavior on the assumption that a model already obeys it. Pass 1 treated the writing-style sentence as a possible no-op in the current Codex setup; this pass restores it because no comparison established that assumption. Removed clauses are semantic duplicates of retained conditions, not claims about model defaults. Their equivalence is an editorial judgement and could still need revision if a behavior test exposes a difference.
+The following cases were checked by reading the entry and following its
+conditions. These are static text checks, not observations of a running agent.
 
-The pointers and coverage map were inspected. No agent-loading experiment or model comparison was run in this pass, so reliable routing remains unverified. Moving procedures reduces always-loaded context while adding three reference files for the human to maintain. Login and delegation remain separate because their triggers and procedures differ; combining them would load irrelevant procedures for either branch.
+| Case | Required reference or visible boundary |
+| --- | --- |
+| Rewrite a sentence | No reference; simple tasks remain local |
+| Review code without editing | Coding standards; global review-only scope |
+| Fix a small UI label | Coding standards; meaningful, lightweight verification |
+| Change checkout or login behavior | Coding standards; global money/authentication/data safeguards |
+| Sign into a required provider | Access; visible standing permission |
+| Encounter MFA or a locked vault | Access; James-required step |
+| Encounter marketing consent or expanded OAuth | Access; separate authorization |
+| Make a non-database Supabase edit | Coding standards; no automatic test query |
+| Start a development server | Coding standards; appropriate smoke check |
+| Delegate substantial work | Delegation; bounded brief and model/team choices |
+| Read files containing secrets | Global privacy boundary; bounded masked checks |
+| Work in a dirty checkout | Global preservation; coding standards for scoped staging |
 
-## Sizes
+All 23 rules and 12 cases are accounted for. Sibling links resolve, the exact
+simplification question and completion criterion remain, and the three skill
+scope exceptions are unchanged. The installation example is checked for shell
+syntax; it was not executed. Repository skill validation, the public-safety audit
+and whitespace checks also pass.
 
-Counts are recorded below after file verification. Words use whitespace splitting; bytes use UTF-8. These are file-size proxies, not model token counts. `NOTES.md` is audit material, not an agent reference.
-
-| File | UTF-8 bytes | Words | Lines |
-| --- | ---: | ---: | ---: |
-| `AGENTS.md` | 3,065 | 405 | 27 |
-| `CODING_STANDARDS.md` | 1,198 | 168 | 17 |
-| `ACCESS.md` | 565 | 78 | 6 |
-| `DELEGATION.md` | 1,078 | 156 | 6 |
-| Agent files combined | 5,906 | 807 | 56 |
-
-The always-loaded file is 405 words, 49.7% shorter than the original (805 words) and 29.7% shorter than pass 1 (576 words). All agent files together total 807 words; the reduction comes from conditional loading rather than dropping requirements.
+Adoption requires copying all four operative files together, as described in
+[README.md](README.md). Runtime reference-loading reliability and behavioral
+no-op candidates have not been measured.
