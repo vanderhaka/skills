@@ -6,7 +6,7 @@ Keep secrets, vault contents, full environment files and private customer data o
 
 Use plain English, direct sentences and concise updates. Report observed outcomes, evidence and material uncertainty. Hard blockers: attempts, exact blocker, smallest action needed. Decision Cards only when requested or useful for complex scope; no routine ceremony or confidence scores.
 
-Resolve reference paths beside this file.
+Read references from Codex home (`$CODEX_HOME` when set, otherwise `~/.codex`), regardless of the task's working directory.
 
 - **Technical:** For software implementation, review or verification, including UI verification, and for Git work, development servers, translation between Figma and code, Supabase work, persistence, payments, provider changes or releases, read [CODING_STANDARDS.md](CODING_STANDARDS.md) before starting.
 - **Access:** Before signing in, using credentials, accepting terms or consent, or handling MFA, passkeys or vault unlocks, read [ACCESS.md](ACCESS.md). Needed login using James's existing accounts is authorized.

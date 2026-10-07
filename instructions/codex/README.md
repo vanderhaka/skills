@@ -6,19 +6,21 @@ it does not install it.
 
 | File | Purpose |
 | --- | --- |
-| [AGENTS.md](AGENTS.md) | Core boundaries and the conditions for reading each reference. |
+| [AGENTS.template.md](AGENTS.template.md) | Entry template; installed as `AGENTS.md`. |
 | [CODING_STANDARDS.md](CODING_STANDARDS.md) | Implementation, verification, completion, and technical skill scope. |
 | [ACCESS.md](ACCESS.md) | Standing login permission, account selection, and required consent. |
 | [DELEGATION.md](DELEGATION.md) | Team size, ownership, brief content, and model choices. |
 
-The read conditions in `AGENTS.md` are authoritative. Relative references resolve
-beside that file, independent of the task's working directory. The linked files
-are read on demand; no hooks, fallback filenames, or configuration changes are
+The template uses a filename Codex does not automatically discover, so reviewing
+it inside this directory does not activate the profile. Installation copies it
+to `AGENTS.md` in Codex home. Its read conditions are authoritative: reference
+files are read from `$CODEX_HOME` when set, otherwise `~/.codex`, independent of
+the task's working directory. No hooks or fallback filename configuration is
 needed. `README.md` and [RESTRUCTURING.md](RESTRUCTURING.md) are human guidance.
 
 ## Install after review
 
-Review the four instruction files against any files with the same names in your
+Review the four instruction files against their destination files in your
 Codex home directory. An existing `AGENTS.override.md` takes precedence over
 `AGENTS.md`; account for it when adopting this profile.
 
@@ -38,7 +40,7 @@ for instruction_file in AGENTS.md CODING_STANDARDS.md ACCESS.md DELEGATION.md; d
 done
 cp instructions/codex/CODING_STANDARDS.md instructions/codex/ACCESS.md \
   instructions/codex/DELEGATION.md "$codex_instructions_dir/"
-cp instructions/codex/AGENTS.md "$codex_instructions_dir/"
+cp instructions/codex/AGENTS.template.md "$codex_instructions_dir/AGENTS.md"
 )
 ```
 

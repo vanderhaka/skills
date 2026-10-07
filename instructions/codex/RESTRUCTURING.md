@@ -13,11 +13,11 @@ Each pass is a separate commit in this PR; the final files implement pass 3.
 | Original | Every instruction always loaded | 805 | 805 |
 | 1: Prune | Consolidate repeated clauses; extract coding standards | 576 | 800 |
 | 2: Disclose | Add mandatory access and delegation references | 405 | 807 |
-| 3: Compact | Keep universal boundaries and three explicit read conditions | 227 | 758 |
+| 3: Compact | Keep universal boundaries and three explicit read conditions, with integration corrections | 237 | 768 |
 
 Counts use whitespace splitting, exclude human documentation, and are not token
-measurements. Pass 3 reduces the entry file by 71.8%. Most rules are relocated,
-so the whole package shrinks by 5.8%; shortening alone does not establish better
+measurements. Pass 3 reduces the entry file by 70.6%. Most rules are relocated,
+so the whole package shrinks by 4.6%; shortening alone does not establish better
 adherence or lower runtime cost.
 
 ## Remove repetition, disclose procedures
@@ -41,12 +41,13 @@ communication and standing login permission visible. Explicit conditions require
 reading sibling files before the relevant work. UI verification, persistence,
 payments, provider changes and releases reach `CODING_STANDARDS.md` even when no
 code is edited. `ACCESS.md` handles sign-in and consent; `DELEGATION.md` handles
-substantial work and agent dispatch. Paths resolve beside the entry file.
+substantial work and agent dispatch. References are read from Codex home, regardless of the task directory. The
+source is `AGENTS.template.md`; the installation copies it to `AGENTS.md`.
 
 ## Original-rule disposition
 
 IDs follow the original bullets in source order. Section names identify the
-retained authoritative destination; split rows preserve global boundaries while
+retained authoritative destination (`AGENTS` means the installed entry); split rows preserve global boundaries while
 disclosing the procedure.
 
 | ID | Original intent | Final destination |
@@ -95,10 +96,11 @@ conditions. These are static text checks, not observations of a running agent.
 | Read files containing secrets | Global privacy boundary; bounded masked checks |
 | Work in a dirty checkout | Global preservation; coding standards for scoped staging |
 
-All 23 rules and 12 cases are accounted for. Sibling links resolve, the exact
+All 23 rules and 12 cases are accounted for. Documentation links resolve, the exact
 simplification question and completion criterion remain, and the three skill
-scope exceptions are unchanged. The installation example is checked for shell
-syntax; it was not executed. Repository skill validation, the public-safety audit
+scope exceptions are unchanged. The installation example passes shell syntax and isolated-filesystem checks,
+including backup preservation and the template-to-`AGENTS.md` copy. It was not
+executed against the live Codex home. Repository skill validation, the public-safety audit
 and whitespace checks also pass.
 
 Adoption requires copying all four operative files together, as described in
