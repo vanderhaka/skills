@@ -2,6 +2,12 @@
 
 Public-safe Codex skills and skill-authoring utilities.
 
+## Global Codex Instructions
+
+The versioned personal instructions live in
+[`instructions/codex/`](instructions/codex/README.md). That guide explains the
+conditional references, installation, and three successive restructuring passes.
+
 ## What I Found
 
 Codex skills are normal folders that can live in a Git repository. The portable unit is:
