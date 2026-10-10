@@ -52,7 +52,7 @@ Stop and ask before any mutation when:
 
 Build the tree's intent from these sources, in order:
 
-1. The intent log at `$intent_log`, when it exists. A `UserPromptSubmit` hook writes each user prompt for this branch there. Read all of it.
+1. The intent log at `$intent_log`, when it exists. A `UserPromptSubmit` hook writes each user prompt for this branch there, and `rst` adds `restated intent` entries. Read all of it. Start from the latest `restated intent` entry, then apply the prompts that came after it.
 2. The current session conversation.
 3. `git log --format='%h %s%n%b' "origin/$default_branch..HEAD"`, `git diff --stat "origin/$default_branch...HEAD"`, and the uncommitted diff.
 

@@ -493,6 +493,7 @@ class CapContractTests(unittest.TestCase):
         self.assertIn("Repair every failure that this tree causes", finish)
         self.assertIn("A failure that also occurs on that baseline is pre-existing", finish)
         self.assertIn("Never drop an incoming change", finish)
+        self.assertIn("Start from the latest `restated intent` entry", finish)
 
     def test_plain_release_watch_does_not_grant_recovery_authority(self):
         deploy = self.read("references/deploy-watch-and-recovery.md")
