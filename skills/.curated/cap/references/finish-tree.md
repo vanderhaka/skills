@@ -165,11 +165,13 @@ Run every cleanup command from `$main_checkout`, never from the tree under remov
 If a condition fails, keep the tree and report the reason. Then clean up in this order:
 
 1. Remote branch: when `git ls-remote --exit-code --heads origin <branch>` finds it, run `git cherry "origin/$default_branch" "origin/<branch>"`. If no line starts with `+`, run `git push origin --delete <branch>`. Otherwise keep the remote branch and report the commits that did not land.
-2. Worktree:
+2. Local branch:
+   - `linked` and `host`: run `git -C "$toplevel" switch --detach`, then `git -C "$toplevel" branch -d <branch>`. The detached HEAD holds the landed commit, so `-d` passes when the main checkout is stale or dirty.
+   - `branch`: run `git -C "$main_checkout" switch "$default_branch"`, then `git -C "$main_checkout" merge --ff-only "origin/$default_branch"`, then `git -C "$main_checkout" branch -d <branch>`. If the switch fails, stop and report. Keep the branch.
+   - If git refuses `-d`, keep the branch and report the refusal. Never use `-D`.
+3. Worktree, for `linked` and `host` only:
    - `host`: use the host's worktree exit or cleanup tool when one exists. Otherwise run `git -C "$main_checkout" worktree remove "$toplevel"`.
    - `linked`: run `git -C "$main_checkout" worktree remove "$toplevel"`. Never add `--force`. Git deletes the intent log with the worktree's git directory.
-   - `branch`: run `git -C "$main_checkout" switch "$default_branch"`, then `git -C "$main_checkout" merge --ff-only "origin/$default_branch"`. If the switch fails, stop and report. Keep the branch.
-3. Local branch: run `git -C "$main_checkout" branch -d <branch>`. If git refuses, keep the branch and report the refusal. Never use `-D`.
 4. Intent log: for a `branch` tree, delete the log at the absolute `$intent_log` path. For other trees, confirm that it is gone.
 5. Run `git worktree prune`. Confirm that the worktree, the local branch, and the remote branch no longer exist.
 

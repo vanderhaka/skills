@@ -486,6 +486,7 @@ class CapContractTests(unittest.TestCase):
         self.assertIn("status --porcelain --ignored", finish)
         self.assertIn("not from the `main` fallback", finish)
         self.assertIn("Never leave the tree mid-rebase or mid-merge", finish)
+        self.assertIn('git -C "$toplevel" switch --detach', finish)
 
     def test_finish_tree_repairs_only_tree_caused_failures(self):
         finish = self.read("references/finish-tree.md")
