@@ -35,6 +35,8 @@ Resolve branch intent from explicit user language first:
 - If the user said not to push, keep the run commit-only or stop after verification as requested.
 - If the user says `continue` at the branch-target prompt, choose option `1`.
 
+If `current_branch` is not the default branch and the mode can commit, load [`finish-tree.md`](finish-tree.md). Its finish question replaces the menu below, and its option `1` lands the tree and cleans it up. Use the menu below only on the default branch, or when the user asks for a target that the finish question does not cover.
+
 If branch intent is not explicit, ask one concise branch-target question after scope and verification are known but before `git commit`. Always use this numbered list, with option `1` first:
 
 1. Cap, merge/land on the default branch, and push. Also triggered by `continue`.
@@ -49,7 +51,7 @@ Apply option `1` by branch state:
 - On a non-default branch: merge an already-committed branch into the default branch, or port only the exact intended uncommitted diff onto the default branch, then re-run required staged-diff/freshness checks before committing or pushing.
 - On protected or release branches other than the default branch: ask before committing or pushing even if option `1` was selected.
 
-Do not create branches, switch branches, merge, rebase, pull, or port diffs across branches without an explicit branch-target decision.
+Do not create branches, switch branches, merge, rebase, pull, or port diffs across branches without an explicit branch-target decision. Option `1` of the finish question is that decision for the session's own tree.
 
 When moving a scoped diff from one branch to another, preserve exact staging boundaries. If unrelated dirty files, generated artifacts, lockfile churn, or branch divergence makes the move unsafe, stop and report the options instead of guessing.
 
@@ -82,18 +84,18 @@ git fetch --prune
 git status --short --branch
 ```
 
-If the branch has diverged or is behind its upstream, stop and report the divergence instead of attempting to push.
+If the branch has diverged or is behind its upstream, stop and report the divergence instead of attempting to push. In a finish-tree option `1` run, the land step's ancestor check against the default branch replaces this guard; the session's own branch may diverge from its upstream after the sync.
 
-Do not rebase, merge, or pull automatically during cap unless the user explicitly asked for that.
+Do not rebase, merge, or pull automatically during cap unless the user explicitly asked for that. Option `1` of the finish question counts as that request for the session's own tree; follow the finish-tree sync rules.
 
 ## Push Rules
 
 - If the chosen target is the current branch and upstream exists, push normally.
 - If the chosen target is the current branch with no upstream, or a new branch, and `origin` exists, use `git push -u origin HEAD`.
-- If the chosen target is the default branch from a non-default branch, move only the exact intended diff after explicit confirmation, then re-run the relevant staged-diff and freshness checks before pushing.
+- If the chosen target is the default branch from a non-default branch, move only the exact intended diff after explicit confirmation, then re-run the relevant staged-diff and freshness checks before pushing. Finish-tree option `1` instead lands the whole tree branch with its land step.
 - If no suitable remote exists, stop and report that instead of guessing.
 - Never force-push.
-- If push is rejected because of non-fast-forward or branch protection, report the exact reason and stop.
+- If push is rejected because of non-fast-forward or branch protection, report the exact reason and stop. In finish-tree option `1`, a non-fast-forward rejection returns to its sync step instead, up to 3 rounds.
 
 ## Branch Snapshot And Cleanup
 
@@ -114,7 +116,7 @@ Flag branches untouched for 2 or more weeks as stale.
 
 Branch cleanup is opt-in. Run it only when the user says `cleanup` in the cap request or explicitly asks for branch/worktree hygiene.
 
-Always clean up temporary worktrees created by the cap run before the final response. Use `git worktree remove <path>` for known temporary worktrees created by this run, then `git worktree prune` to drop stale administrative records. Do not remove pre-existing user worktrees unless the user explicitly named them or they are missing on disk and `git worktree prune` can safely clear the stale record.
+Always clean up temporary worktrees created by the cap run before the final response. Use `git worktree remove <path>` for known temporary worktrees created by this run, then `git worktree prune` to drop stale administrative records. Do not remove pre-existing user worktrees unless the user explicitly named them, they are missing on disk and `git worktree prune` can safely clear the stale record, or the finish-tree flow removes the session's own landed tree.
 
 When the user asks for cleanup, collect candidates before deletion and report what was removed in the final response:
 

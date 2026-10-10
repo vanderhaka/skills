@@ -42,6 +42,15 @@ Use this structure for completed or stopped cap runs.
 - Decision: default branch | current branch | new branch | PR/merge later | blocked
 - Cleanup: skipped | snapshot only | candidates reported | completed
 
+### Finish Tree
+- Tree: <branch> at <path> (linked | host | branch) | not applicable (default branch)
+- Intent: <one-line summary>
+- Decision: done (landed) | not done (branch pushed) | PR | commit only | blocked
+- Sync: up to date | rebased | merged | <n> conflicts resolved: <paths>
+- Pre-existing failures (not repaired): <list or "none">
+- Cleanup: removed <worktree, local branch, remote branch, intent log> | kept: <reason>
+- Main checkout: fast-forwarded | behind: <reason>
+
 ### Push
 Pushed to <remote>/<branch> | Skipped | Blocked: <reason>
 
@@ -78,6 +87,7 @@ If the flow stops early, say exactly why:
 - explicit no-push / local-only request
 - verification failure after repair attempts
 - freshness/divergence block
+- sync conflict needs a decision
 - push rejection
 - deployment recovery blocker
 

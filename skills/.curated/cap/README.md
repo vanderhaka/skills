@@ -11,6 +11,7 @@ The skill now routes the run through the smallest mode that honestly proves the 
 - You want current work checked, committed, and pushed.
 - You want a clean commit without sweeping unrelated dirty files into it.
 - You want verification failures fixed when the repair is safe and deterministic.
+- You finished a task in a worktree or feature branch and want it landed and cleaned up.
 - You say `cap`, `cap cleanup`, `cap fast`, `fast cap`, `cap dry-run`, `cap verify`, `cap only`, `cap watch`, or `cap release`.
 
 ## How It Works
@@ -23,6 +24,7 @@ Fast mode keeps checks focused for tiny changes. Plain `cap` uses focused proof,
 
 - `cap fast`: tiny docs, skills, copy, metadata, or focused one-file changes.
 - `cap`: normal 1–3 minute completion path — focused proof, exact commit, push, and one linked-deployment status check. It does not wait for a build or automatically run a full suite, build, environment audit, or browser proof.
+- `cap` on a worktree or feature branch: asks once whether the task is done. Done lands the tree on the default branch: it syncs, resolves conflicts with both sides' intent, repairs failures the tree caused, pushes, and removes the tree's branch and worktree. Not done pushes the branch only. Other worktrees stay untouched.
 - `cap cleanup`: normal cap plus safe cleanup of cap-created worktrees and merged local/remote feature branches tied to the run or explicitly named by you.
 
 ## Specialist Calls
@@ -32,6 +34,10 @@ Fast mode keeps checks focused for tiny changes. Plain `cap` uses focused proof,
 - `cap verify`: checks only.
 - `cap watch`: observation-only deployment follow-through after a push.
 - `cap only`: restrict the commit to the explicit/session file set, then push normally unless you also say local-only or do not push.
+
+## Intent Log (Optional)
+
+The finish flow reads an optional per-branch intent log at `$(git rev-parse --git-path claude-intent/<branch>.md)`. A Claude Code `UserPromptSubmit` hook can append each prompt there. The log lives in git's private directory, is never committed, and git deletes it with a linked worktree. Without the log, cap uses the session and the branch's commits.
 
 ## What You Get
 

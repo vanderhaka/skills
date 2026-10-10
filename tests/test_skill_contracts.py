@@ -470,6 +470,29 @@ class CapContractTests(unittest.TestCase):
         self.assertIn("Do not use zero-context patches", commit)
         self.assertIn("unrelated staged content", commit)
 
+    def test_non_default_branch_routes_to_finish_tree(self):
+        skill = self.read("SKILL.md")
+        branch = self.read("references/push-and-branch-safety.md")
+        self.assertRegex(skill, r"\| plain \|[^\n]*finish-tree on a non-default branch")
+        self.assertIn("load [`finish-tree.md`](finish-tree.md)", branch)
+
+    def test_finish_tree_limits_authority_to_own_tree(self):
+        finish = self.read("references/finish-tree.md")
+        self.assertIn("Never land, sync, rebase, clean, or delete any other worktree or branch.", finish)
+        self.assertIn("Never force-push", finish)
+        self.assertIn("Never use `-D`", finish)
+        self.assertIn("Never add `--force`", finish)
+        self.assertIn("never from the tree under removal", finish)
+        self.assertIn("status --porcelain --ignored", finish)
+        self.assertIn("not from the `main` fallback", finish)
+        self.assertIn("Never leave the tree mid-rebase or mid-merge", finish)
+
+    def test_finish_tree_repairs_only_tree_caused_failures(self):
+        finish = self.read("references/finish-tree.md")
+        self.assertIn("Repair every failure that this tree causes", finish)
+        self.assertIn("A failure that also occurs on that baseline is pre-existing", finish)
+        self.assertIn("Never drop an incoming change", finish)
+
     def test_plain_release_watch_does_not_grant_recovery_authority(self):
         deploy = self.read("references/deploy-watch-and-recovery.md")
         self.assertIn("release-sensitive plain, `only`, or `cleanup` runs are observation-only", deploy)
