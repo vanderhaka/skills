@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "base_commit": "3295f8ad46f88dbdc131130c543d7c158878e947",
+  "reviews": [
+    {
+      "path": ".github/cost-safety/README.md",
+      "sha256": "dbecbe00f33209568bef45787906201ec2869b80b74fde27a58bfb551086769c",
+      "reviewer": "Codex portfolio implementation review",
+      "rationale": "This installs the reviewed change-risk gate and its documentation; it enforces current review evidence, not semantic application traffic bounds.",
+      "controls": {
+        "request_bound": "0 application or provider requests are made by this review gate; git reads are bounded to 3000 changed files.",
+        "fanout_bound": "1 serial gate process per CI run; no application code or review-supplied command is executed.",
+        "termination": "The CI job stops after five minutes; each git command has a thirty-second timeout and no retry loop.",
+        "failure_behavior": "Missing revisions, stale digests, missing tests or unsafe workflow settings fail closed rather than claiming safety."
+      },
+      "evidence": [
+        {
+          "path": ".github/cost-safety/test_gate.py",
+          "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+          "anchor": "test_guardrail_changes_are_always_reviewed"
+        }
+      ]
+    },
+    {
+      "path": ".github/cost-safety/gate.py",
+      "sha256": "7b15d0447002e84d6fc4c52237823a491497a8f5cdd5f570d15507d92141e80d",
+      "reviewer": "Codex portfolio implementation review",
+      "rationale": "This installs the reviewed change-risk gate and its documentation; it enforces current review evidence, not semantic application traffic bounds.",
+      "controls": {
+        "request_bound": "0 application or provider requests are made by this review gate; git reads are bounded to 3000 changed files.",
+        "fanout_bound": "1 serial gate process per CI run; no application code or review-supplied command is executed.",
+        "termination": "The CI job stops after five minutes; each git command has a thirty-second timeout and no retry loop.",
+        "failure_behavior": "Missing revisions, stale digests, missing tests or unsafe workflow settings fail closed rather than claiming safety."
+      },
+      "evidence": [
+        {
+          "path": ".github/cost-safety/test_gate.py",
+          "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+          "anchor": "test_guardrail_changes_are_always_reviewed"
+        }
+      ]
+    },
+    {
+      "path": ".github/cost-safety/test_gate.py",
+      "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+      "reviewer": "Codex portfolio implementation review",
+      "rationale": "This installs the reviewed change-risk gate and its documentation; it enforces current review evidence, not semantic application traffic bounds.",
+      "controls": {
+        "request_bound": "0 application or provider requests are made by this review gate; git reads are bounded to 3000 changed files.",
+        "fanout_bound": "1 serial gate process per CI run; no application code or review-supplied command is executed.",
+        "termination": "The CI job stops after five minutes; each git command has a thirty-second timeout and no retry loop.",
+        "failure_behavior": "Missing revisions, stale digests, missing tests or unsafe workflow settings fail closed rather than claiming safety."
+      },
+      "evidence": [
+        {
+          "path": ".github/cost-safety/test_gate.py",
+          "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+          "anchor": "test_guardrail_changes_are_always_reviewed"
+        }
+      ]
+    },
+    {
+      "path": ".github/workflows/cost-safety.yml",
+      "sha256": "72640325f0c9cf521d2b53a8a9b8c776ef7195df72ffa1b07f595e7ca29ac5ad",
+      "reviewer": "Codex portfolio implementation review",
+      "rationale": "This installs the reviewed change-risk gate and its documentation; it enforces current review evidence, not semantic application traffic bounds.",
+      "controls": {
+        "request_bound": "0 application or provider requests are made by this review gate; git reads are bounded to 3000 changed files.",
+        "fanout_bound": "1 serial gate process per CI run; no application code or review-supplied command is executed.",
+        "termination": "The CI job stops after five minutes; each git command has a thirty-second timeout and no retry loop.",
+        "failure_behavior": "Missing revisions, stale digests, missing tests or unsafe workflow settings fail closed rather than claiming safety."
+      },
+      "evidence": [
+        {
+          "path": ".github/cost-safety/test_gate.py",
+          "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+          "anchor": "test_workflow_requires_bounded_timeout_for_every_job"
+        }
+      ]
+    },
+    {
+      "path": "AGENTS.md",
+      "sha256": "893e3f39864100dfa158a33d60a055c496c5a8e10908cb7645d744f67a5ca09a",
+      "reviewer": "Codex portfolio implementation review",
+      "rationale": "This adds repository instructions and workflow review coverage; it changes no application behavior and requires explicit current evidence for future control-plane changes.",
+      "controls": {
+        "request_bound": "0 production provider requests are made by these instructions or their review gate; application test jobs lack production credentials.",
+        "fanout_bound": "1 bounded existing review or regression job runs per event; changes to workflow jobs require explicit cost review.",
+        "termination": "The review job has a five-minute bound and the incident regression job a fifteen-minute bound; source instruction edits execute no code.",
+        "failure_behavior": "Missing or stale review evidence fails; removing the root policy or changing any workflow requires current acknowledgement and test references."
+      },
+      "evidence": [
+        {
+          "path": ".github/cost-safety/test_gate.py",
+          "sha256": "18fc8f68140fccc0cc0f8b1d02e66b81d7b0f94ce3f91a728f5a2145fe83a01e",
+          "anchor": "test_root_policy_truncation_and_removal_require_review"
+        }
+      ]
+    }
+  ]
+}
