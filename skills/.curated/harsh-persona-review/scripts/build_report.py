@@ -153,6 +153,11 @@ def render(report: dict, images: dict[str, str], missing: list[str]) -> str:
         f'<li><strong>{esc(n.get("title"))}</strong> — reported by {esc(n.get("reported_by"))}. {esc(n.get("why_dropped"))}</li>'
         for n in report.get("not_reproduced", [])
     )
+    not_verified = "".join(
+        f'<li><strong>{esc(n.get("title"))}</strong> ({esc(n.get("severity", ""))}, <code>{esc(n.get("where", ""))}</code>)'
+        f' — reported by {esc(n.get("reported_by"))}. {esc(n.get("why"))}</li>'
+        for n in report.get("not_verified", [])
+    )
     blocked = "".join(
         f'<li><strong>{esc(b.get("area"))}</strong>: {esc(b.get("reason"))}'
         + (f' <span class="muted">To unblock: {esc(b["unblock"])}</span>' if b.get("unblock") else "") + "</li>"
@@ -270,7 +275,8 @@ dialog img {{ max-width: 96vw; max-height: 92vh; display: block; border-radius: 
   <div id="issues">{''.join(render_issue(i, images) for i in issues) or '<p>No confirmed issues.</p>'}</div>
   {section('What each person thought', f'<div class="table-wrap"><table><thead><tr><th>Person</th><th>Score</th><th>Come back?</th><th>Their verdict</th></tr></thead><tbody>{persona_rows}</tbody></table></div>' if persona_rows else '')}
   {section('Could not reproduce (dropped)', f'<ul class="plain">{not_repro}</ul>' if not_repro else '')}
-  {section('Not covered', f'<ul class="plain">{blocked}</ul>' if blocked else '')}
+  {section('Not verified (reported, but the check ran out of time)', f'<ul class="plain">{not_verified}</ul>' if not_verified else '')}
+  {section('Not covered',f'<ul class="plain">{blocked}</ul>' if blocked else '')}
   {section('Checked and fine', f'<ul class="plain">{fine}</ul>' if fine else '')}
 </main>
 <dialog id="viewer" aria-label="Screenshot"><img alt=""></dialog>

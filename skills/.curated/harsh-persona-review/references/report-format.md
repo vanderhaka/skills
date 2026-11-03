@@ -88,6 +88,9 @@ The main agent writes this after verifying and working out fixes. `scripts/build
   "not_reproduced": [
     { "title": "...", "reported_by": "08 · Priya", "why_dropped": "Verifier followed the steps twice; it worked both times." }
   ],
+  "not_verified": [
+    { "title": "...", "reported_by": "10 · Lena", "severity": "polish", "where": "/settings", "why": "Verifier time limit ran out before reaching it." }
+  ],
   "blocked": [
     { "area": "Billing", "reason": "No paid test account.", "unblock": "Add a seeded paid account." }
   ],

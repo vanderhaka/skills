@@ -49,8 +49,9 @@ Tell each agent to finish with a one-line summary only. Its real output is the J
 Harsh reviews produce false alarms. Before anything reaches the report:
 
 1. Read all 15 JSON files. Merge findings that are the same underlying problem, keeping every persona who hit it.
-2. Spawn verifier subagents in parallel (one per group of about 5 issues, by area of the app). Each one's job is to **disprove** each issue: follow the steps on a fresh session, and mark it `confirmed`, `could not reproduce` or `only for <condition>`. They save a fresh screenshot for every confirmed issue.
+2. Spawn verifier subagents in parallel, grouping issues by area of the app. **Hard limits: at most 5 verifiers per run, and each stops after about 15 minutes.** Verify blockers and bad issues first. Each verifier's job is to **disprove** each issue: follow the steps on a fresh session, and mark it `confirmed`, `could not reproduce` or `only for <condition>`. They save a fresh screenshot for every confirmed issue.
 3. Drop anything not reproduced. List it under "Could not reproduce" in the report, so nothing disappears silently.
+4. Issues a verifier never reached when its limit ran out go under "Not verified" in the report, with their original persona evidence. Never present them as confirmed.
 
 ## Phase 3 — Work out fixes
 
@@ -61,7 +62,7 @@ For each confirmed issue, find where it lives in the code (search for the on-scr
 
 Plain English. "Make the Save button say 'Save booking' and show a tick when it's done", not "add optimistic mutation feedback".
 
-You may spread this over parallel subagents by area. Do not edit any files in the app.
+You may spread this over parallel subagents by area, at most 5. Do not edit any files in the app.
 
 ## Phase 4 — Build and publish the HTML report
 
