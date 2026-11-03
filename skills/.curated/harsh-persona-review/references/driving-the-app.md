@@ -8,25 +8,34 @@ Each persona uses a named browser session, so 15 can run side by side without sh
 
 ```bash
 pw() { npx -y @playwright/cli@0.1.19 "$@"; }   # pin a version at least two weeks old
-pw -s=03-sam open "http://localhost:3000"       # session name = persona slug
-pw -s=03-sam snapshot                           # page structure with element refs (e.g. e21)
-pw -s=03-sam click e21
-pw -s=03-sam fill e34 "test@example.com"
-pw -s=03-sam press Tab
-pw -s=03-sam screenshot --filename=<run>/evidence/03-sam/04-dead-button.png
-pw -s=03-sam console                            # console errors
-pw -s=03-sam requests                           # failed network calls
-pw -s=03-sam close                              # always close at the end
+pw -s=06-tom open "http://localhost:3000"       # session name = persona slug
+pw -s=06-tom snapshot                           # page structure with element refs (e.g. e21)
+pw -s=06-tom click e21
+pw -s=06-tom fill e34 "test@example.com"
+pw -s=06-tom press Tab
+pw -s=06-tom screenshot --filename=<run>/evidence/06-tom/04-dead-button.png
+pw -s=06-tom console                            # console errors
+pw -s=06-tom requests                           # failed network calls
+pw -s=06-tom close                              # always close at the end
 ```
 
 Device and condition setup, by persona card:
 
-- Phone: `open --device "iphone 15"` (or `--mobile`).
-- Small laptop or 200% zoom: `resize 640 800` straight after `open`.
+- Phone: `open --device "iPhone 15"`. Small old phone: `open --device "iPhone SE"`.
+- Tablet: `open --device "iPad Pro 11"`.
+- 200% zoom: `resize 640 800` straight after `open`.
 - Keyboard only: never use `click`; move with `press Tab`, `press Shift+Tab`, `press Enter`, `press Space`, `press Escape`. Screenshot to show where focus is.
-- Slow network: after `open`, `run-code` with `await page.context().route('**/*', async r => { await new Promise(x => setTimeout(x, 2000)); await r.continue(); })`. If that fails, say so in the persona file; don't fake it.
-- Dark mode: `run-code` with `await page.emulateMedia({ colorScheme: 'dark' })`.
+
+`run-code` takes a function of `page`, in quotes:
+
+- Slow network: `run-code "async page => { await page.context().route('**/*', async r => { await new Promise(x => setTimeout(x, 2000)); await r.continue(); }); }"`
+- Slow CPU (6×): `run-code "async page => { const s = await page.context().newCDPSession(page); await s.send('Emulation.setCPUThrottlingRate', { rate: 6 }); }"`
+- Dark mode: `run-code "async page => { await page.emulateMedia({ colorScheme: 'dark' }); }"`
+
+If one of these fails, say so in the persona file; don't fake the condition.
+
 - Signed-in personas: log in once in their own session. Do not share a saved login file between personas.
+- Starting from a link (Leo): `open` the shared or invite link directly, signed out.
 
 Run every `pw` command from the run folder (`cd <run>` first). The CLI writes a `.playwright-cli/` log folder wherever it runs, and it must not land in the project.
 
@@ -46,7 +55,7 @@ Set up (you, the main agent):
 
 ```bash
 xcrun simctl list runtimes                      # pick the iOS runtime
-xcrun simctl create "HPR-03-sam" "iPhone 17" <runtime-id>
+xcrun simctl create "HPR-06-tom" "iPhone 17" <runtime-id>
 xcrun simctl boot <udid>
 xcrun simctl install <udid> <path/to/App.app>   # the build from Phase 0
 ```
@@ -55,7 +64,9 @@ Per persona card, before handing it over:
 
 - Large text: `xcrun simctl ui <udid> content_size accessibility-extra-large`
 - Dark mode: `xcrun simctl ui <udid> appearance dark`
-- Small phone: create the simulator from the smallest iPhone model the runtime offers.
+- Small or old phone: create the simulator from the smallest iPhone model the runtime offers.
+- Tablet: create an iPad simulator, if the app supports iPad.
+- Starting from a link: `open_url` with the shared or invite link on that device.
 
 Each persona drives its own device with the iOS simulator tool (`mcp__Claude_Code_iOS_Simulator__control`), passing `device: <udid>` on **every** call: `launch`, `screenshot`, `tap`, `swipe`, `text`, `press_key`. Screenshots must be saved into the persona's evidence folder (`xcrun simctl io <udid> screenshot <path>` works for saving to disk).
 

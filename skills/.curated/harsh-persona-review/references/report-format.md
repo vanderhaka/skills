@@ -8,8 +8,8 @@ Each persona subagent writes exactly this. Screenshot paths are relative to the 
 
 ```json
 {
-  "persona": "03 · Sam — cold visitor",
-  "setup": "web, iPhone 15 emulation, signed out",
+  "persona": "06 · Tom — on the train",
+  "setup": "web, iPhone 15 emulation, slow network",
   "score": 4,
   "would_come_back": false,
   "verdict": "One or two harsh sentences in the persona's voice.",
@@ -29,7 +29,7 @@ Each persona subagent writes exactly this. Screenshot paths are relative to the 
       "steps": ["Open /bookings/new", "Fill the form", "Tap Save"],
       "expected": "A clear 'Saved' message or a move to the booking.",
       "actual": "Nothing changes. Tapping again made a second booking.",
-      "evidence": ["evidence/03-sam/07-save-did-nothing.png"],
+      "evidence": ["evidence/06-tom/07-save-did-nothing.png"],
       "error_text": "Exact console or network error, if any, else empty.",
       "quote": "I honestly don't know if I just booked twice."
     }
@@ -61,7 +61,7 @@ The main agent writes this after verifying and working out fixes. `scripts/build
   "date": "2026-11-03",
   "verdict": "Two or three plain sentences: is it usable, and what hurts most.",
   "personas": [
-    { "name": "03 · Sam — cold visitor", "setup": "phone, signed out", "score": 4, "would_come_back": false, "verdict": "..." }
+    { "name": "06 · Tom — on the train", "setup": "phone, signed out", "score": 4, "would_come_back": false, "verdict": "..." }
   ],
   "issues": [
     {
@@ -69,11 +69,11 @@ The main agent writes this after verifying and working out fixes. `scripts/build
       "title": "Save button gives no sign it worked",
       "severity": "blocker",
       "where": "/bookings/new",
-      "personas": ["03 · Sam", "11 · Omar", "14 · Nina"],
+      "personas": ["06 · Tom", "02 · Marcus", "07 · Priya"],
       "what_happened": "Plain sentences: what the person did and saw.",
       "why_it_matters": "Plain sentences: the harm.",
       "steps": ["Open /bookings/new", "Fill the form", "Tap Save"],
-      "screenshots": ["evidence/03-sam/07-save-did-nothing.png"],
+      "screenshots": ["evidence/06-tom/07-save-did-nothing.png"],
       "error_text": "",
       "quotes": ["I honestly don't know if I just booked twice."],
       "code_hint": "app/bookings/new/page.tsx — the form's submit handler",
@@ -86,10 +86,10 @@ The main agent writes this after verifying and working out fixes. `scripts/build
     }
   ],
   "not_reproduced": [
-    { "title": "...", "reported_by": "08 · Priya", "why_dropped": "Verifier followed the steps twice; it worked both times." }
+    { "title": "...", "reported_by": "15 · Mo", "why_dropped": "Verifier followed the steps twice; it worked both times." }
   ],
   "not_verified": [
-    { "title": "...", "reported_by": "10 · Lena", "severity": "polish", "where": "/settings", "why": "Verifier time limit ran out before reaching it." }
+    { "title": "...", "reported_by": "09 · Lena", "severity": "polish", "where": "/settings", "why": "Verifier time limit ran out before reaching it." }
   ],
   "blocked": [
     { "area": "Billing", "reason": "No paid test account.", "unblock": "Add a seeded paid account." }

@@ -16,7 +16,9 @@ Use `ux-persona-review` instead if you want one shared walkthrough judged throug
 
 ## The 15 People
 
-Scared beginner, impatient power user, cold visitor on a phone, keyboard and screen reader user, English as a second language, skeptical buyer, phone user on a bad connection, someone trying to break things, returning user who forgot everything, perfectionist designer, busy business owner, low-vision user, privacy-paranoid user, someone who checks everything really saved, and the harshest critic.
+Each one is picked to find a different kind of problem: a scared first-timer (tablet), a speed user, a disabled user (keyboard, screen reader, big text), someone with English as a second language, a skeptical buyer, a phone user on a bad connection, someone trying to break things, a returning user who forgot everything (tablet), a design critic, a privacy-paranoid user, a staff member with a different role, a heavy user with lots of data (tablet), someone easily distracted, someone who arrives from a shared or invite link, and someone on an old slow phone.
+
+Devices: 6 desktop, 6 phone, 3 tablet.
 
 ## What You Get
 

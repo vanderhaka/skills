@@ -21,7 +21,13 @@ This is not `ux-persona-review`. There, one explorer gathers evidence and person
 
 1. **Find the app and platform.** Web (a URL or a dev server from `package.json`) or iOS (an Xcode project/workspace). If both exist, ask which, or do both if asked.
 2. **Get it running.** Start the dev server or build for the simulator using the project's own tooling. Confirm it loads yourself before spawning anyone. A dead app means 15 agents report the same crash.
-3. **Find a test login and seed data** from seed files, fixtures, `.env.example`, README or tests. Never read real secrets. If there is a login wall and no test account, ask once; otherwise review the public parts and mark the rest blocked.
+3. **Find test accounts and data** from seed files, fixtures, `.env.example`, README or tests. Never read real secrets. Some personas need more than one account, so look for:
+   - a normal test login;
+   - a second role (staff, admin or limited user), for Ahmed;
+   - the account with the most data, for Helen;
+   - a shared or invite link that works without sending a real email, for Leo.
+
+   If there is a login wall and no test account, ask once; otherwise review the public parts and mark the rest blocked. A persona whose account or link doesn't exist is reported as blocked, not skipped silently.
 4. **Map the jobs.** In 5-10 minutes of real use, list the app's main jobs (e.g. "sign up", "create a booking", "find last month's invoice"). Write them to `<run>/jobs.md`. Personas get these as goals, not click-by-click scripts.
 5. **Pick the driving method and smoke-test it from a subagent.** Spawn one throwaway subagent that opens the app, takes one screenshot and saves it to disk. Only fan out once that works. If it fails, use the fallback in `references/driving-the-app.md` and say so in the report.
 6. **Make the run folder:** `reports/harsh-persona-review/<YYYY-MM-DD-HHMM>/` in the project, with `evidence/` and `personas/` inside. Add `reports/harsh-persona-review/` to `.gitignore` if it isn't covered.
