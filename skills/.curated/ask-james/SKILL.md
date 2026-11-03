@@ -34,6 +34,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `grill-me` — interview a plan or design until material decisions are clear, including docs mode to keep `CONTEXT.md`/ADRs current as decisions resolve.
 - `git-repo-sync` — safely synchronize committed Git work between two computers.
 - `handoff` — write or resume concise next-session project handoffs.
+- `harsh-persona-review` — 15 persona agents really use the running app, verify what's broken, and publish an HTML report with fix options.
 - `invariant-audit` — prevent and verify cross-layer feature failures across authority, gates, side effects, state, outputs, tests, packaging, and evidence claims.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
