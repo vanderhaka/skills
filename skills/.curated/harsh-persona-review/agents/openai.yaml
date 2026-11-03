@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harsh Persona Review"
+  short_description: "15 persona agents really use the app and report what's broken, with fixes"
+  default_prompt: "Use $harsh-persona-review on this app. Have 15 persona agents each use the running app themselves, verify every finding, and publish a plain-English HTML report with a fix or 2-3 fix options per issue. Test data only; do not change code."

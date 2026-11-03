@@ -83,6 +83,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `grill-me` — interview the user about a plan or design until reaching shared understanding, with a docs mode that keeps `CONTEXT.md`, ADRs, and feature decision docs current as decisions resolve.
 - `git-repo-sync` — safely synchronize committed Git work between two computers through shared remotes.
 - `handoff` — write or resume concise project handoffs without overwriting repo conventions.
+- `harsh-persona-review` — 15 persona subagents each really use the running web or iOS app, findings are verified by reproduction, and a plain-English HTML report gives a fix or 2-3 fix options per issue.
 - `invariant-audit` — prevent and verify cross-layer feature failures by tracing authority through gates, side effects, state, outputs, tests, packaging, and completion claims.
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
