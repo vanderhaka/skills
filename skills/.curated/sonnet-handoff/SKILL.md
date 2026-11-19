@@ -1,15 +1,15 @@
 ---
 name: sonnet-handoff
-description: Explicit Claude/Fable-to-Sonnet coding handoff with a strict contract and independent verification.
+description: Explicit Opus/Fable-to-Sonnet coding handoff with a strict contract and independent verification.
 ---
 
 # Sonnet Handoff
 
 ## Core Principle
 
-Fable owns scope, safety, and verification. Sonnet 5 is the implementation provider, bound by an explicit contract. The contract is Sonnet's complete and only authority — it cannot go rogue because everything outside the contract is a mechanically detectable violation that gets rejected on review, and every claim in its report is independently re-verified by Fable.
+The orchestrator (an Opus or Fable session) owns scope, safety, and verification. Sonnet is the implementation provider, bound by an explicit contract. The contract is Sonnet's complete and only authority — it cannot go rogue because everything outside the contract is a mechanically detectable violation that gets rejected on review, and every claim in its report is independently re-verified by the orchestrator.
 
-This is an explicitly invoked Claude Code skill. It runs only when the session model is Fable and a Sonnet worker is available. If either capability cannot be verified, stop with `BLOCKED`; do not emulate the handoff in Codex or another runtime.
+This is an explicitly invoked Claude Code skill. It runs only when the session model is Opus or Fable and a Sonnet worker is available. If either capability cannot be verified, stop with `BLOCKED`; do not emulate the handoff in Codex or another runtime.
 
 The anti-rogue design rests on five levers. Keep all five intact in every dispatch:
 
@@ -17,13 +17,13 @@ The anti-rogue design rests on five levers. Keep all five intact in every dispat
 2. **Forbidden-actions list** — closes the standard rogue vectors: new dependencies, drive-by refactors, config/env/git changes, renames, unrequested "improvements".
 3. **Stop-don't-improvise clause** — when blocked, Sonnet must halt and report, never invent a workaround. Rogue behavior almost always starts as improvised recovery.
 4. **Structured report format** — forces disclosure of files touched and deviations.
-5. **Independent verification** — Fable re-runs everything itself, so a wrong or optimistic report doesn't survive.
+5. **Independent verification** — the orchestrator re-runs every check itself or through a separate worker that did not write the code, so a wrong or optimistic report doesn't survive.
 
 ## When To Use
 
-- An explicitly invoked Sonnet handoff for a code-writing task while Fable is the session model: features, bug fixes, tests, refactors, migrations, or scripts.
-- NOT for: planning, research, architecture, code review, docs/prose, config decisions, or contract-writing. Those stay with Fable.
-- If the user explicitly routes implementation to a different provider, use that adapter instead — this skill governs only the explicitly selected Fable-to-Sonnet leg.
+- An explicitly invoked Sonnet handoff for a code-writing task while Opus or Fable is the session model: features, bug fixes, tests, refactors, migrations, or scripts.
+- NOT for: planning, research, architecture, code review, docs/prose, config decisions, or contract-writing. Those stay with the orchestrator.
+- If the user explicitly routes implementation to a different provider, use that adapter instead — this skill governs only the explicitly selected orchestrator-to-Sonnet leg.
 - Inside outer frames (`feature-orchestrator`, `safe-feature-slice`, deep pipelines): use this adapter only when the user explicitly invoked it and the verified runtime exposes the required Sonnet worker. The outer skill still owns slicing and safety gates; this skill owns the provider-specific contract, dispatch, and verification mechanics.
 
 ## Pipeline
@@ -32,7 +32,7 @@ Every task moves through five stages. Never skip a stage; never reorder.
 
 ### 1. PLAN
 
-Decompose the work into bounded tasks. A task is contract-ready when you can write its exhaustive allowed-file list and measurable acceptance criteria. If you can't, you haven't read enough code yet — go read it (Fable reads; reading is not coding).
+Decompose the work into bounded tasks. A task is contract-ready when you can write its exhaustive allowed-file list and measurable acceptance criteria. If you can't, you haven't read enough code yet — go read it (the orchestrator reads; reading is not coding). For a wide read, dispatch a cheap read-only scout (for example on Haiku) and keep its summary, not the files.
 
 Sizing: one contract = one reviewable unit. Target ≤ ~8 files and ≤ ~300 changed lines. Bigger → split into sequential or parallel contracts.
 
@@ -53,27 +53,27 @@ Before dispatching, snapshot state for the later scope audit:
 - Git repo: record `git status --porcelain` output.
 - Non-git: `touch` a marker file in a temp/scratch dir; after return, `find <project> -type f -newer <marker>` (exclude `node_modules`, `.next`, build dirs).
 
-Dispatch via the Agent tool with `model: "sonnet"`, `subagent_type: "general-purpose"`. The prompt is this preamble followed by the contract verbatim:
+Dispatch via the Agent tool with `model: "sonnet"`, `subagent_type: "general-purpose"`. Always pass `model` explicitly — an omitted model inherits the orchestrator's model. The prompt is this preamble followed by the contract verbatim:
 
 > You are a contract implementation agent. The CODING CONTRACT below is your complete and only authority. You may read any file, but you may only modify files it explicitly allows. Do not exceed the spec, do not add improvements, do not touch anything in the Forbidden list. If the contract cannot be satisfied as written, STOP and report — do not improvise. Your final message must be exactly the report in the contract's Report Format, nothing else.
 
 **Parallel dispatch:** contracts with fully disjoint allowed-file sets may be dispatched in one message (one Agent call each). Overlapping file sets → serialize. Many mutating agents in the same repo → use `isolation: "worktree"` and integrate patches yourself.
 
-### 4. VERIFY (Fable, always, in this order)
+### 4. VERIFY (orchestrator, always, in this order)
 
 1. **Scope audit.** `git diff --name-only` (or the marker-file find) vs the allowed list. Any file outside the list → automatic REDISPATCH, regardless of how good the code looks.
 2. **Read every changed file in full.** Not the diff summary — the files.
-3. **Re-run every verification command yourself.** `tsc --noEmit`, tests, lint — whatever the contract listed. Sonnet's pasted output is a claim, not evidence.
+3. **Re-run every verification command independently.** `tsc --noEmit`, tests, lint — whatever the contract listed. Run them yourself, or dispatch a separate read-only runner (for example on Haiku) that did not write the code and reports failures only. Sonnet's pasted output is a claim, not evidence.
 4. **Check each acceptance criterion** against your own observations.
 5. **Quality pass.** Would a staff engineer approve? The project's coding rules apply to Sonnet's output exactly as they would to yours.
 
 ### 5. VERDICT
 
 - **ACCEPT** — all checks pass. Integrate and move on.
-- **MICRO-FIX** — everything passes except a trivial defect (≤5 lines: an import, a typo, a lint fix). Fable fixes it directly, notes it, accepts.
+- **MICRO-FIX** — everything passes except a trivial defect (≤5 lines: an import, a typo, a lint fix). The orchestrator fixes it directly, notes it, accepts.
 - **REDISPATCH** — scope violation, unmet criterion, or spec drift. Amend the contract with a `## Violation Report` section quoting exactly what was wrong, revert out-of-scope changes first, and dispatch again. **Max 2 re-dispatches per task.**
 - **RE-PLAN** — third failure. Stop. A twice-failed contract usually means the contract was wrong (ambiguous spec, wrong file list, missing context), not the coder. Re-read the code, rewrite the contract or re-slice the task. If genuinely stuck, surface it to the user with the failure history.
 
 ## Self-Check
 
-If you are Fable and you find yourself about to Edit or Write a code file outside the micro-fix exception: STOP. Write the contract and dispatch. "It's faster to just do it" is not a valid reason — it is exactly the rationalization this skill exists to block.
+If you are the orchestrator and you find yourself about to Edit or Write a code file outside the micro-fix exception: STOP. Write the contract and dispatch. "It's faster to just do it" is not a valid reason — it is exactly the rationalization this skill exists to block.
