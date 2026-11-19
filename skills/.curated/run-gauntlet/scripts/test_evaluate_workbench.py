@@ -247,6 +247,37 @@ class WorkbenchGateTests(unittest.TestCase):
         self.assertEqual(result["status"], "RUNNING")
         self.assertEqual(result["next_action"], "RESTORE_BEST")
 
+    def test_plateau_uses_latest_window_after_early_gain(self) -> None:
+        workbench = passing_workbench()
+        set_failing_evaluation(workbench)
+        set_iterations(workbench, [50, 60, 60, 60])
+        workbench["plateau"].update({"window": 2, "min_delta": 1})
+        workbench["budget"]["max_iterations"] = 6
+        result = self.evaluate(workbench)
+        self.assertEqual(result["status"], "RUNNING")
+        self.assertEqual(result["next_action"], "CHANGE_STRATEGY")
+
+    def test_budget_stop_restores_best_before_stopping(self) -> None:
+        workbench = passing_workbench()
+        set_failing_evaluation(workbench)
+        set_iterations(workbench, [55, 70, 60])
+        workbench["budget"]["max_iterations"] = 2
+        workbench["active_artifact_ref"] = "artifacts/candidate-2"
+        result = self.evaluate(workbench)
+        self.assertEqual(result["status"], "BUDGET_STOP")
+        self.assertEqual(result["next_action"], "RESTORE_BEST_THEN_STOP")
+
+    def test_stalled_restores_best_before_stopping(self) -> None:
+        workbench = passing_workbench()
+        set_failing_evaluation(workbench)
+        set_iterations(workbench, [50, 50.2, 50.5, 50.6, 50.4])
+        workbench["plateau"].update({"strategy_changes": 1, "last_strategy_change_iteration": 2})
+        workbench["budget"]["max_iterations"] = 6
+        workbench["active_artifact_ref"] = "artifacts/candidate-4"
+        result = self.evaluate(workbench)
+        self.assertEqual(result["status"], "STALLED")
+        self.assertEqual(result["next_action"], "RESTORE_BEST_THEN_STOP")
+
     def test_overall_score_must_match_weighted_criteria(self) -> None:
         workbench = passing_workbench()
         workbench["iterations"][1]["score"] = 99

@@ -328,9 +328,12 @@ def plateau_reached(data: dict[str, Any]) -> bool:
     latest_iteration = iterations[-1]["number"]
     if latest_iteration - phase_start < plateau["window"]:
         return False
-    phase_start_best = max(item["score"] for item in iterations[: phase_start + 1])
+    # Compare against the best score before the latest full window, never
+    # reaching back past the current strategy phase.
+    window_start = max(phase_start, latest_iteration - plateau["window"])
+    window_start_best = max(item["score"] for item in iterations[: window_start + 1])
     current_best = max(item["score"] for item in iterations)
-    return current_best - phase_start_best < plateau["min_delta"]
+    return current_best - window_start_best < plateau["min_delta"]
 
 
 def evaluate_workbench(data: dict[str, Any]) -> dict[str, Any]:
@@ -502,7 +505,7 @@ def evaluate_workbench(data: dict[str, Any]) -> dict[str, Any]:
             "status": "BUDGET_STOP",
             "score": recorded_best["score"],
             "iteration": budget["iterations_used"],
-            "next_action": "STOP_OR_REQUEST_NEW_BUDGET",
+            "next_action": "STOP_OR_REQUEST_NEW_BUDGET" if active_best else "RESTORE_BEST_THEN_STOP",
             "reasons": criterion_gaps,
             "warnings": warnings,
         }
@@ -521,7 +524,7 @@ def evaluate_workbench(data: dict[str, Any]) -> dict[str, Any]:
             "status": "STALLED",
             "score": recorded_best["score"],
             "iteration": budget["iterations_used"],
-            "next_action": "STOP_OR_RESCOPE",
+            "next_action": "STOP_OR_RESCOPE" if active_best else "RESTORE_BEST_THEN_STOP",
             "reasons": criterion_gaps,
             "warnings": warnings,
         }
