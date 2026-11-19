@@ -1,86 +1,93 @@
 ---
 name: run-gauntlet
-description: Build a controlled Gauntlet Loop prompt or run a Gauntlet Loop for software, UI, UX, design, writing, research, or engineering work. Use when the user asks to improve work through independent builders and blind critics, compare it with named references or measurable evidence, or run a UI/UX quality loop.
+description: Generate or run a controlled Gauntlet Loop for software, UI, UX, design, writing, research, or engineering. Use when independent builders and critics should iterate against a named reference, measurable rubric, or explicit evidence threshold, including requests to keep improving until a verifiable stopping condition is reached.
 ---
 
 # Run Gauntlet
 
-Build and judge work against a real quality bar. Keep the builder and critic separate. Use fresh critics for retries.
+Improve an artifact against a frozen, inspectable bar. Separate building from judging, validate the judge, preserve the best verified result, and stop with an honest terminal state. The named method originates with Matt Shumer's [Gauntlet Loop](https://somethingbig.ai/gauntlet-loop); this skill adds safety, persistence, and evidence controls.
 
 ## Choose the mode
 
-- Use `ask` to run the brief interview and return only the questions. Do not create a brief or change state.
-- Use `generate` by default. Return a ready-to-run Gauntlet execution brief. Do not change files or external state.
-- Use `run` only when the user explicitly asks to execute the loop. Inspect the workspace first. Maintain `workbench.md` in the task work directory.
-- Treat a Markdown plan or HTML specification as the source of truth when the user supplies one. Extract its acceptance criteria, constraints, and human gates verbatim.
+- `ask`: ask only the brief questions. Create no brief and change no state.
+- `generate` (default): return a ready-to-run execution brief. Change no files or external state.
+- `run`: execute during the active task only when the user explicitly requests execution.
+- `run persistent`: when the user explicitly says to keep going, work until a condition is met, or continue across turns, activate the available goal mechanism with the frozen objective, stopping condition, and proof. If durable goals are unavailable, state `ACTIVE_TURN_ONLY` before mutation; never imply that the run will wake itself later.
 
-## Brief interview
+Treat a supplied plan or specification as the source of truth. Preserve its criteria, constraints, and approval gates.
 
-Run this interview when the user selects `ask`, or when the supplied request lacks material inputs. Skip it when a supplied request or source document already gives a clear mission, quality bar, criteria, gates, and stop condition.
+## Freeze the contract
 
-Ask one message with no more than three short questions. Ask only for missing information:
+Before `run`, freeze these inputs. Infer only low-risk detail and mark it `DERIVED — confirm before running`.
 
-1. **Outcome and actor:** What must improve, for whom, and what task must that person complete?
-2. **Quality bar:** Should this be UI, UX, both, engineering, writing, or research? Name a reference, metric, test suite, or benchmark if you have one.
-3. **Boundary:** What must not change, which actions need your approval, and when should the loop stop?
-
-Offer two or three named, inspectable bars if the user has none. Do not ask questions that a supplied source already answers. After the reply, restate the collected inputs in five lines or fewer. Mark inferred values `DERIVED — confirm before running`. Then use `generate` unless the user explicitly selected `run`.
-
-## Collect the inputs
-
-Collect the following values from the user request or supplied file. Infer only low-risk detail. Mark every inferred acceptance criterion or reference as `DERIVED — confirm before running`.
-
-| Input | Requirement |
+| Input | Required contract |
 |---|---|
-| Mission | Required. State the outcome, not an implementation plan. |
-| Evaluation type | `visual-ui`, `task-ux`, `mixed-ui-ux`, `engineering`, `writing`, or `research`. Default to `mixed-ui-ux` for product work. |
-| Acceptance criteria | Required. Prefer observable, measurable conditions. |
-| Quality bar | Required for subjective quality. Name an inspectable reference, test suite, benchmark, or other evidence. |
-| Constraints | Preserve scope, repositories, technology choices, and explicit do-not-change rules. |
-| Human gates | Record deploys, spending, live payments, production access, credentials, external sends, destructive actions, and irreversible changes. |
-| Stop condition | State the human stop point, budget, time limit, or measurable completion condition. |
+| Mission | Observable outcome and actor, not an implementation plan |
+| Evaluation | One type from the evaluation matrix, weighted criteria totaling 100, criterion thresholds, hard gates, and an overall pass threshold |
+| Quality bar | Named, accessible, and comparable reference, benchmark, test suite, or rubric |
+| Evaluator | Stable identifier/version plus evidence that it distinguishes a known pass from a known fail, or an independent cross-check |
+| Boundaries | Scope, repositories, technology choices, protected behavior, and explicit exclusions |
+| Human gates | Deploys, spending, live payments, production access, credentials, external sends, destructive actions, and irreversible changes |
+| Loop budget | Maximum iterations plus a plateau window and minimum meaningful improvement |
+| Persistence | `ACTIVE_TURN_ONLY` or durable goal activation |
 
-If the mission or quality bar is missing, use the brief interview. Do not accept `high quality`, `beautiful`, or `production ready` as a quality bar.
+Do not run against `high quality`, `beautiful`, or `production ready`. If the bar cannot be made comparable or the evaluator cannot be validated, return `BLOCKED` rather than starting a cosmetic loop.
 
-## Select the evidence
+Before scoring the baseline:
 
-Read [references/evaluation-matrix.md](references/evaluation-matrix.md) before selecting checks.
+- Run it once on every case and settle each disagreement between its output and the answer key. A "wrong" finding is often a bug in the test case.
+- Then freeze the full suite, held-out cases included. Changing cases after the baseline splits the score history.
+- If the baseline already scores near the threshold's ceiling, make the cases harder, or stop with `BLOCKED`. Iterating on a saturated suite only chases grader noise.
+- When the mission is to trim or rewrite an artifact, add a hard gate. List every must, never, stop-and-ask and approval rule in the source, and check that each survives in the candidate. Behaviour cases rarely exercise those rules, so evals alone won't catch a dropped one.
 
-- For `visual-ui`, inspect rendered output at matched viewports. Compare hierarchy, type, spacing, states, responsiveness, and accessibility signals against the named reference.
-- For `task-ux`, test an actor completing a stated user task. Prove completion, error recovery, keyboard and mobile use where relevant, and the final persisted state. Screenshots alone do not prove UX.
-- For `mixed-ui-ux`, perform both evidence sets. Keep visual and task verdicts separate.
-- For `engineering`, use executable tests, benchmarks, reliability checks, and a reference implementation when available.
-- For `writing` or `research`, inspect source quality, factual support, task fit, and reader outcome against named comparable work.
+## Ask only what is missing
 
-Reject a reference if it is not named, fetchable, and comparable. Use a metric with a reference whenever possible.
+Ask one message with at most three short questions:
+
+1. What outcome must improve, for whom, and what must remain unchanged?
+2. What named reference, metric, test suite, or rubric defines success?
+3. What approvals and iteration budget bound the run?
+
+Offer two or three inspectable bars when none is supplied. After the reply, restate the contract in five lines or fewer. Continue to `generate` unless the user explicitly selected `run`.
+
+## Select and validate evidence
+
+Read [references/evaluation-matrix.md](references/evaluation-matrix.md). Prefer deterministic checks for objective criteria and a critic only for the subjective remainder.
+
+Before trusting an evaluator:
+
+1. Calibrate it on a known acceptable and known unacceptable case, or cross-check it with an independent instrument.
+2. Freeze its version, prompts, conditions, viewports, data, and scoring direction.
+3. For reference comparisons, randomize and strip candidate labels when feasible. Record `UNBLINDED` when true blinding is impossible; fresh context alone is independent, not blind.
 
 ## Generate mode
 
-Return one fenced execution brief. Include these sections in this order:
+Return one fenced execution brief containing: mission/source of truth, frozen rubric and quality bar, evaluator calibration, evidence plan, builder/critic split, canonical workbench plan, loop budget and plateau rule, human gates, persistence mode, and terminal states.
 
-1. Mission and source of truth.
-2. Acceptance criteria and quality bar.
-3. Evidence plan for the selected evaluation type.
-4. Role split: lead coordinates, builders implement, critics audit. A builder never passes its own work.
-5. Loop: decompose into small judgeable items; build; send the artifact and verbatim criteria to a fresh blind critic; fix every failure; repeat with a new critic.
-6. Human gates and safety invariants. State that these override the loop.
-7. Stop condition and definition of done.
+Give critics only the real artifact, direct evidence, frozen criteria, and quality bar. Omit builder rationale and prior verdicts. Require per-criterion score, `PASS` or `FAIL`, direct evidence, and the largest remaining gap.
 
-Give critics only the real artifact, direct evidence, the named bar, and the verbatim criteria. Do not give the builder's summary, reasoning, or prior critic verdicts. Require `PASS` or `FAIL`, then direct evidence for every criterion and the largest remaining gap.
-
-For `generate`, end after the brief. List at most three missing inputs or `DERIVED` assumptions.
+End after the brief. List at most three missing inputs or `DERIVED` assumptions.
 
 ## Run mode
 
-1. Inspect the source, current state, and existing instructions before planning work.
-2. Create a small work item list. Parallelize only independent, non-conflicting work. Keep shared file changes, migrations, deployments, and live state changes sequential.
-3. Assign each builder one item, its criteria, and its allowed write scope. Require focused local checks.
-4. After each builder, give a fresh critic only the artifact, evidence, quality bar, and criteria. The critic must inspect the real output.
-5. Send only the critic findings to the next builder iteration. Do not reuse a critic for a retry.
-6. Track each item in `workbench.md`: item, criterion, builder check, evidence artifact path or identifier, critic verdict, iteration, open gap, and human gate.
-7. Run a fresh smoothing critic over the integrated result. Return to the loop for any integration failure.
-8. Stop for every human gate. Present the decision and evidence. Do not self-approve it.
+Read [references/workbench-contract.md](references/workbench-contract.md), then:
 
-## Definition of done
+1. Inspect current instructions and behavior. Record iteration `0` as the baseline in `workbench.json`; this JSON file is the canonical run state.
+2. Activate durable persistence only when explicitly requested. Otherwise record `ACTIVE_TURN_ONLY`.
+3. Split work into judgeable items. Parallelize only genuinely independent items; keep coupled concerns with one sequential owner.
+4. Start every round from the best verified artifact. Make one focused change, run builder checks, then evaluate the real artifact with a fresh critic.
+5. Keep builder and critic identities separate. Use randomized, label-stripped A/B comparison when feasible.
+6. Update the workbench, retain the higher verified result, and do not promote a regression. Restore the best only through safe, authorized operations.
+7. Run `python3 <skill-directory>/scripts/evaluate_workbench.py workbench.json` after every judged iteration. Follow its `next_action`; the validator prevents a structurally unsupported `PASSED` state but does not verify that evidence references are truthful.
+8. When the first plateau window closes, change strategy once. If the post-change window also misses the minimum improvement, stop `STALLED`.
+9. Run a fresh integration critic before completion. Stop immediately at blocking gates; no required pending gate may be reported as complete.
 
-Complete the loop only when every criterion has direct critic-verified evidence, the final integrated review passes, and every required human gate is either approved or still clearly listed as pending. Report local verification, deployment state, production proof, and external-account results separately.
+## Terminal states
+
+- `PASSED`: the validated evaluator reaches the threshold; every required criterion and hard gate passes with direct evidence; the best artifact is active; integration passes; required human gates are approved; and the executable gate returns `PASSED`.
+- `HUMAN_GATE`: further work or completion requires a named approval.
+- `STALLED`: a strategy change was tried and the next plateau window still produced no meaningful improvement.
+- `BLOCKED`: the bar, evaluator, access, dependency, or evidence contract is invalid or unavailable.
+- `BUDGET_STOP`: the run reaches its iteration budget before passing.
+
+Report local checks, deployment state, production proof, and external-account results separately. A stopped run is not necessarily a successful run.
