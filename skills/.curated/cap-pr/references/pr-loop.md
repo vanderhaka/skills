@@ -24,7 +24,14 @@ Push the feature branch without force:
 git push -u origin HEAD
 ```
 
-Open a ready-for-review PR with a truthful title and body. Include the intent, behavior preserved, checks run, and material risks. Do not claim deployment or production proof.
+Open a ready-for-review PR with a truthful title and body. Unless repository instructions define the body, use these sections and keep prose brief:
+
+- **Summary**: the intent, plus the smallest visual that makes the change clear (pseudocode, call tree, file tree, Mermaid, or a diff sketch). Omit the visual for a trivial change.
+- **Behavior preserved**: what must not change and how it was checked.
+- **Evidence**: before and after for each claim. Prefer a screenshot for a visual change; otherwise show the test or command that failed before and passes after. List the checks run.
+- **Merge danger**: `one-way` or `two-way` door (whether a revert fully undoes it, including data, migrations, and external side effects), then the blast radius (which users, consumers, or data the change can affect).
+
+Do not claim deployment or production proof.
 
 Immediately read back at least:
 

@@ -27,8 +27,8 @@ Ambiguous current-diff requests default to `quick`; ambiguous PR/branch/repo req
 3. Record previous intended behaviors, requested intentional changes, authoritative requirements, approved deferrals, and realistic unsafe outcomes before ranking findings.
 4. Classify risk: `T1` money/auth/ownership/data/destructive/state/migration/webhook/customer records; `T2` integrations/jobs/admin/deploy/shared domain/generated artifacts/delivery/retention; `T3` display/copy/simple local logic.
 5. Verify current framework/provider claims against primary current docs. Exclude secrets, raw `.env*`, dependencies, and generated output from broad reads.
-6. For JS/TS, invoke `fallow` in `audit` mode for changed-code review or the suitable broad mode for repo review. It is mandatory in `full` and `strict`; in `quick`/`one`, record `skipped` and a concrete reason when it would add no evidence.
-7. When a T1/T2 change crosses at least two configuration, provider, persistence, state, generated-output, delivery, retention, build-harness, or completion-claim boundaries, invoke `invariant-audit` in `verify` mode against the exact target. Use its detector catalogue and evidence collector as a specialist lane, then independently confirm every candidate before reporting it.
+6. For JS/TS, load the `fallow` skill now (Claude Code: call the Skill tool with `fallow`; Codex: read the `$fallow` skill's `SKILL.md`) and run it in `audit` mode for changed-code review or the suitable broad mode for repo review. It is mandatory in `full` and `strict`; in `quick`/`one`, record `skipped` and a concrete reason when it would add no evidence.
+7. When a T1/T2 change crosses at least two configuration, provider, persistence, state, generated-output, delivery, retention, build-harness, or completion-claim boundaries, load the `invariant-audit` skill now (Claude Code: call the Skill tool with `invariant-audit`; Codex: read the `$invariant-audit` skill's `SKILL.md`) and run it in `verify` mode against the exact target. Use its detector catalogue and evidence collector as a specialist lane, then independently confirm every candidate before reporting it.
 
 ## Review Lanes
 

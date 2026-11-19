@@ -14,6 +14,8 @@ The three outcomes are:
   security, money, data, migrations, providers, production, or whole-system
   scope.
 
+Every outcome also ends with a nudge to radically simplify the implementation without losing quality.
+
 Explicit user requirements and active repository rules always override the
 classification.
 
