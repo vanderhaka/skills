@@ -114,7 +114,7 @@ def build_output(prompt: str) -> Optional[dict]:
     return {
         "hookSpecificOutput": {
             "hookEventName": "UserPromptSubmit",
-            "additionalContext": GUIDANCE[level],
+            "additionalContext": GUIDANCE[level] + "\n\ncan you radically simplify the implementation without losing quality",
         }
     }
 
