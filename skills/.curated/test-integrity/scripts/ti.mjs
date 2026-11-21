@@ -1,0 +1,1989 @@
+#!/usr/bin/env node
+// test-integrity: stops coding agents from writing tests that only suit their own code.
+// One file, no dependencies. `ti init` copies it into a repo at .test-integrity/ti.mjs,
+// so worktrees, cloud sessions and CI all get the same checks.
+//
+// Commands: init, start, freeze-rules, freeze, unfreeze, check, referees, breakit, mutate,
+//           report, finish, status, hook
+
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import os from 'node:os';
+
+const SELF = fileURLToPath(import.meta.url);
+const VERSION = '1.0.0';
+
+// ---------- small helpers ----------
+
+const die = (msg, code = 1) => { process.stderr.write(`ti: ${msg}\n`); process.exit(code); };
+const readJSON = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; } };
+const writeJSON = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n'); };
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const now = () => new Date().toISOString();
+const toPosix = (p) => p.split(path.sep).join('/');
+// macOS and Windows file systems ignore letter case, so `Tests/x.test.ts` is the same file as `tests/x.test.ts`.
+const CASE_INSENSITIVE_FS = process.platform === 'darwin' || process.platform === 'win32';
+const fold = (p) => (CASE_INSENSITIVE_FS ? p.toLowerCase() : p);
+
+function git(root, args, opts = {}) {
+  try {
+    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+  } catch (e) {
+    if (opts.allowFail) return null;
+    throw new Error(`git ${args.join(' ')} failed: ${(e.stderr || e.message).toString().trim()}`);
+  }
+}
+
+function parseArgs(argv) {
+  const out = { _: [] };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('--')) {
+      const key = a.slice(2);
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith('--')) out[key] = true;
+      else { out[key] = next; i++; }
+    } else out._.push(a);
+  }
+  return out;
+}
+
+function findRoot(start) {
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.test-integrity', 'config.json'))) return dir;
+    const up = path.dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+
+function requireRoot() {
+  const root = findRoot(process.cwd());
+  if (!root) die('no .test-integrity/config.json found. Run `node <kit>/ti.mjs init` in the repo first.');
+  return root;
+}
+
+// ---------- globs ----------
+
+function globToRegex(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        i++;
+        if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (c === '{') {
+      const end = glob.indexOf('}', i);
+      re += '(?:' + glob.slice(i + 1, end).split(',').map((s) => s.replace(/[.+^$()|[\]\\]/g, '\\$&')).join('|') + ')';
+      i = end;
+    } else re += c.replace(/[.+^$()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp('^' + re + '$', CASE_INSENSITIVE_FS ? 'i' : '');
+}
+
+function makeMatcher(globs) {
+  const res = globs.map(globToRegex);
+  return (rel) => res.some((r) => r.test(rel));
+}
+
+// Literal fragments of protected globs, used to spot protected paths inside shell commands.
+function literalFragments(globs) {
+  const frags = new Set();
+  for (const g of globs) {
+    for (const part of g.split(/\*\*|\*|\?|\{[^}]*\}/)) {
+      const p = part.replace(/^\/+/, '');
+      if (p.length >= 4) frags.add(p);
+    }
+  }
+  return [...frags];
+}
+
+// ---------- config & state ----------
+
+const DEFAULT_PROTECTED = [
+  'tests/**', 'e2e/**', '**/__tests__/**', '**/__mocks__/**', '**/__snapshots__/**', '**/*.snap', '**/*.test.*', '**/*.spec.*',
+  'vitest.*', 'vitest*.config.*', '**/vitest.config.*', '**/vitest.workspace.*', '**/vitest.projects.*', 'vitest.setup.*', 'jest.config.*', 'jest.setup.*', 'jest.*.js',
+  'playwright*.config.*', 'stryker*.config.*', 'stryker*.conf.*', 'patches/**', '.husky/**', '.githooks/**', '.npmrc', '**/.npmrc', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs', 'bunfig.toml',
+  '.test-integrity/**', '.claude/settings.json', '.claude/agents/ti-*.md', '.claude/skills/test-integrity/**', '.github/workflows/test-integrity.yml',
+];
+
+const FROZEN_REF = 'refs/worktree/ti-frozen'; // per-worktree, so parallel runs in separate worktrees don't clash
+let CONFIG_REF = null; // set by --config-ref: read config from a trusted branch (CI) instead of the working tree
+function loadConfig(root) {
+  let cfg = null;
+  if (CONFIG_REF) { try { cfg = JSON.parse(git(root, ['show', `${CONFIG_REF}:.test-integrity/config.json`])); } catch { die(`could not read .test-integrity/config.json from ${CONFIG_REF}`); } }
+  else {
+    // While tests are frozen, trust the config in the frozen commit, not the (editable) working tree.
+    const frozen = git(root, ['show', `${FROZEN_REF}:.test-integrity/config.json`], { allowFail: true });
+    cfg = frozen ? JSON.parse(frozen) : readJSON(path.join(root, '.test-integrity', 'config.json'), null);
+  }
+  if (!cfg) die('could not read .test-integrity/config.json');
+  cfg.rulesFile = cfg.rulesFile || 'tests/RULES.md';
+  cfg.protected = cfg.protected || DEFAULT_PROTECTED;
+  cfg.ignoreForOrdering = cfg.ignoreForOrdering || ['**/*.md', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lockb'];
+  cfg.highRiskTags = cfg.highRiskTags || ['money', 'privacy', 'security', 'data'];
+  return cfg;
+}
+
+const statePath = (root) => path.join(root, '.test-integrity', 'state.json');
+const loadState = (root) => readJSON(statePath(root), { phase: 'open' });
+const saveState = (root, s) => writeJSON(statePath(root), s);
+const runDir = (root, slug) => path.join(root, '.test-integrity', 'runs', slug);
+// Live evidence for a run sits in this checkout's own git dir (agents can't write there, and worktrees don't share it).
+// `ti finish` copies it into the run folder and commits it.
+function liveDir(root, slug) {
+  const gd = git(root, ['rev-parse', '--git-dir'], { allowFail: true }) || '.git';
+  return path.join(path.resolve(root, gd), 'ti', slug);
+}
+// Read a live evidence file, falling back to the committed copy of a finished run.
+const evidencePath = (root, slug, name) => (fs.existsSync(path.join(liveDir(root, slug), name)) ? path.join(liveDir(root, slug), name) : path.join(runDir(root, slug), name));
+
+// Paths the tool writes itself. Agents can't touch them, but the tool can.
+const isRunEvidence = (rel) => fold(rel).startsWith('.test-integrity/runs/');
+
+function classify(cfg, rel) {
+  const isProtected = makeMatcher(cfg.protected);
+  if (fold(rel) === fold(cfg.rulesFile)) return 'rules';
+  if (isProtected(rel)) return 'protected';
+  return 'app';
+}
+
+// ---------- rules file ----------
+
+function parseRules(text) {
+  const rules = [];
+  let section = null;
+  for (const line of text.split('\n')) {
+    const h = line.match(/^##\s+(?!#)(.+?)\s*$/);
+    if (h) { section = h[1].trim(); continue; }
+    const m = line.match(/^\s*-\s*(~~)?\[(R\d+)\]\s*(?:\(([^)]*)\))?\s*(.+?)\s*$/);
+    if (m) {
+      const retired = Boolean(m[1]) || /\(retired\)/i.test(m[4]);
+      rules.push({ id: m[2], tags: (m[3] || '').split(/[,\s]+/).filter(Boolean).map((t) => t.toLowerCase()), text: m[4].replace(/~~/g, '').trim(), section, retired });
+    }
+  }
+  return rules;
+}
+
+function loadRules(root, cfg) {
+  const p = path.join(root, cfg.rulesFile);
+  if (!fs.existsSync(p)) return [];
+  return parseRules(fs.readFileSync(p, 'utf8'));
+}
+
+// ---------- test files ----------
+
+function listTrackedAndNew(root) {
+  const tracked = (git(root, ['ls-files'], { allowFail: true }) || '').split('\n').filter(Boolean);
+  const untracked = (git(root, ['ls-files', '--others', '--exclude-standard'], { allowFail: true }) || '').split('\n').filter(Boolean);
+  return [...new Set([...tracked, ...untracked])].filter((f) => fs.existsSync(path.join(root, f)));
+}
+
+const TEST_FILE_RE = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(__tests__|tests|e2e)\/.*\.[cm]?[jt]sx?$/;
+
+function testFiles(root, cfg) {
+  const isProtected = makeMatcher(cfg.protected);
+  return listTrackedAndNew(root).filter((f) => TEST_FILE_RE.test(f) && isProtected(f) && !f.startsWith('.test-integrity/'));
+}
+
+const TEST_DECL_RE = /\b(?:it|test)(?:\.each\s*\([\s\S]*?\))?\s*\(\s*[`'"]/g;
+const countTests = (src) => (src.match(TEST_DECL_RE) || []).length;
+
+const CHEATS = [
+  { id: 'only', re: /\b(?:it|test|describe)\.only\s*\(|\bf(?:it|describe)\s*\(/g, msg: '.only (silently skips every other test)' },
+  { id: 'skip', re: /\b(?:it|test|describe)\.skip\s*\(|\bx(?:it|test|describe)\s*\(|\btest\.fixme\s*\(/g, msg: 'skipped test' },
+  { id: 'todo', re: /\b(?:it|test)\.todo\s*\(/g, msg: 'todo test (counts as a test, proves nothing)' },
+  { id: 'literal-expect', re: /\bexpect\s*\(\s*(?:true|false|null|undefined|-?\d+(?:\.\d+)?|'[^']*'|"[^"]*"|`[^`$]*`)\s*\)/g, msg: 'expect() on a literal value (always passes or always fails)' },
+  { id: 'empty-test', re: /\b(?:it|test)\s*\(\s*([`'"]).*?\1\s*,\s*(?:async\s*)?(?:\(\s*\)|function\s*\(\s*\))\s*(?:=>)?\s*\{\s*\}\s*\)/g, msg: 'empty test body' },
+];
+
+function cheatCounts(src) {
+  const out = {};
+  for (const c of CHEATS) out[c.id] = (src.match(c.re) || []).length;
+  return out;
+}
+
+function ruleRefs(src) {
+  return [...src.matchAll(/\[(R\d+)\]/g)].map((m) => m[1]);
+}
+
+// ---------- running tests ----------
+
+function runShell(root, command, { timeoutMs = 20 * 60 * 1000, cwd = root } = {}) {
+  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: process.env.CI || '1', FORCE_COLOR: '0' } });
+  return { code: r.status === null ? -1 : r.status, out: (r.stdout || '') + (r.stderr || ''), timedOut: r.error?.code === 'ETIMEDOUT' };
+}
+
+function flattenResults(json) {
+  const out = [];
+  if (Array.isArray(json?.testResults)) { // jest / vitest
+    for (const f of json.testResults) {
+      const file = f.name || f.testFilePath || '';
+      const assertions = f.assertionResults || [];
+      if ((f.status === 'failed' || f.message) && !assertions.some((a) => a.status === 'failed')) {
+        // The file failed outside its individual tests: it couldn't load (e.g. the module doesn't exist yet),
+        // or a setup/teardown hook (beforeAll/afterAll) threw. Count it as failing for every rule the file mentions.
+        let refs = '';
+        try { refs = [...new Set(ruleRefs(fs.readFileSync(file, 'utf8')))].map((id) => `[${id}]`).join(' '); } catch {}
+        const what = assertions.length ? 'file-level failure' : 'file failed to load';
+        out.push({ name: `(${what}) ${file} ${refs}`.trim(), file, status: 'failed', fileError: true, message: String(f.message || '').slice(0, 500) });
+      }
+      for (const a of f.assertionResults || []) {
+        const name = a.fullName || [...(a.ancestorTitles || []), a.title].join(' ');
+        const s = a.status === 'passed' ? 'passed' : a.status === 'failed' ? 'failed' : 'skipped';
+        out.push({ name, file, status: s });
+      }
+    }
+  } else if (Array.isArray(json?.suites)) { // playwright
+    const walk = (suite, trail) => {
+      for (const spec of suite.specs || []) {
+        const st = (spec.tests || []).map((t) => t.status);
+        const status = st.includes('unexpected') ? 'failed' : st.every((s) => s === 'skipped') ? 'skipped' : 'passed';
+        out.push({ name: [...trail, spec.title].filter(Boolean).join(' '), file: spec.file || suite.file || '', status });
+      }
+      for (const s of suite.suites || []) walk(s, [...trail, s.title]);
+    };
+    for (const s of json.suites) walk(s, []);
+  }
+  return out;
+}
+
+// files: optional list of test files to run (subset); empty = whole suite.
+// Vitest can exit with an error (e.g. an unhandled rejection from background code) while its JSON report says
+// every test passed. The main run always exits non-zero because of the planted must-fail canaries, so the exit
+// code is checked on a second, canary-free run of the same test files. Returns a problem, or null if clean.
+function runnerExitProblem(root, cfg, files, cwd) {
+  if (!files.length) return null;
+  const r = runResults(root, cfg, files, cwd);
+  if (r.crashed) return `the test runner produced no results on a second run: ${r.tail.slice(-400)}`;
+  const failed = r.tests.filter((t) => t.status === 'failed');
+  if (failed.length) return `${failed.length} test(s) failed on a second run (flaky?): ${failed.slice(0, 5).map((t) => t.name).join('; ')}`;
+  if (r.code !== 0) return `the test runner exited with an error (code ${r.code}) even though every test passed. Usually an unhandled error from background code during a test. ${r.tail.slice(-400)}`.trim();
+  return null;
+}
+
+function runResults(root, cfg, files = [], cwd = root, opts = {}) {
+  if (!cfg.resultsCommand) die('config.resultsCommand is not set');
+  const tmp = path.join(os.tmpdir(), `ti-results-${sha(root).slice(0, 10)}`);
+  fs.mkdirSync(tmp, { recursive: true });
+  const outFile = path.join(tmp, `results-${Date.now()}-${process.pid}.json`);
+  const fileArgs = [...files, ...(files.length ? (opts.canaries || []).map((c) => c.rel) : [])].map((f) => JSON.stringify(f)).join(' ');
+  const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs);
+  const r = runShell(root, cmd, { cwd });
+  const json = readJSON(outFile, null);
+  try { fs.rmSync(outFile, { force: true }); } catch {}
+  for (const c of opts.canaries || []) { try { fs.rmSync(path.join(cwd, c.rel), { force: true }); } catch {} }
+  if (!json) return { ok: false, crashed: true, code: r.code, tail: r.out.slice(-3000), tests: [] };
+  const all = flattenResults(json);
+  const canaryNames = (opts.canaries || []).map((c) => c.title);
+  const tests = all.filter((t) => !canaryNames.some((n) => t.name.includes(n)));
+  const canary = opts.canaries ? canaryProblem(opts.canaries, all) : null;
+  return { ok: !canary && tests.length > 0 && tests.every((t) => t.status !== 'failed'), crashed: false, code: r.code, tail: r.out.slice(-3000), tests, canary };
+}
+
+
+// A fresh copy of the committed code (git archive of HEAD) with dependency folders linked in.
+// Verdict commands run here, so uncommitted or hidden changes in the working tree can't affect them.
+function cleanCopy(root, cfg, ref = 'HEAD') {
+  const head = git(root, ['rev-parse', ref]);
+  const baseDir = path.join(os.tmpdir(), `ti-clean-${sha(root).slice(0, 10)}`);
+  const dir = path.join(baseDir, head.slice(0, 12));
+  if (!fs.existsSync(path.join(dir, '.ti-ready'))) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+    const r = spawnSync('sh', ['-c', 'git -C "$0" archive --format=tar "$2" | tar -x -C "$1"', root, dir, head], { encoding: 'utf8' });
+    if (r.status !== 0) die(`could not make a clean copy of HEAD: ${r.stderr}`);
+    // With prepare steps, the copy builds its own outputs; linking the originals would let the build overwrite them.
+    const links = (cfg.cleanCopyLinks || defaultCleanLinks(root)).filter((l) => !(cfg.prepare?.length && /(^|\/)(dist|build)$/.test(l)));
+    const ws = workspacePackages(dir);
+    for (const rel of links) {
+      const from = path.join(root, rel);
+      const to = path.join(dir, rel);
+      if (!fs.existsSync(from) || fs.existsSync(to)) continue;
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      if (path.basename(rel) === 'node_modules') linkNodeModules(from, to, ws, dir);
+      else fs.symlinkSync(from, to);
+    }
+    for (const c of cfg.prepare || []) {
+      const r2 = runShell(root, c, { cwd: dir, timeoutMs: 20 * 60 * 1000 });
+      if (r2.code !== 0) die(`prepare step failed in the clean copy: ${c}\n${r2.out.slice(-1500)}`);
+    }
+    fs.writeFileSync(path.join(dir, '.ti-ready'), head);
+    const dayAgo = Date.now() - 24 * 3600 * 1000;
+    for (const old of fs.readdirSync(baseDir)) { try { if (old !== head.slice(0, 12) && fs.statSync(path.join(baseDir, old)).mtimeMs < dayAgo) fs.rmSync(path.join(baseDir, old), { recursive: true, force: true }); } catch {} }
+  }
+  return dir;
+}
+
+// The repo's own workspace packages (name -> folder relative to the repo), from package.json "workspaces".
+function workspacePackages(dir) {
+  const pkg = readJSON(path.join(dir, 'package.json'), {});
+  const globs = Array.isArray(pkg.workspaces) ? pkg.workspaces : pkg.workspaces?.packages || [];
+  const out = {};
+  for (const g of globs) {
+    let dirs = [g];
+    if (/\/\*$/.test(g)) { try { dirs = fs.readdirSync(path.join(dir, g.slice(0, -2)), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `${g.slice(0, -2)}/${d.name}`); } catch { dirs = []; } }
+    for (const d of dirs) { const p = readJSON(path.join(dir, d, 'package.json'), null); if (p?.name) out[p.name] = path.normalize(d); }
+  }
+  return out;
+}
+
+// Link a node_modules folder into the copy. Installed packages are shared with the original, but npm's links to
+// the repo's own workspace packages are pointed at the copy's folders, so tests use the committed package code
+// (and its freshly built output) rather than whatever is in the original checkout. Only entries that are already
+// workspace links are redirected: a workspace package can never replace a real installed one (e.g. the test runner).
+function linkNodeModules(from, to, wsRel, copyDir) {
+  const isWsLink = (n) => { try { return fs.lstatSync(path.join(from, n)).isSymbolicLink() && fs.realpathSync(path.join(from, n)).endsWith(path.sep + wsRel[n]); } catch { return false; } };
+  const names = Object.keys(wsRel).filter(isWsLink);
+  const ws = Object.fromEntries(names.map((n) => [n, path.join(copyDir, wsRel[n])]));
+  if (!names.length) { fs.symlinkSync(from, to); return; }
+  fs.mkdirSync(to);
+  for (const e of fs.readdirSync(from)) {
+    const src = path.join(from, e);
+    if (e.startsWith('@') && names.some((n) => n.startsWith(`${e}/`))) {
+      fs.mkdirSync(path.join(to, e));
+      for (const c of fs.readdirSync(src)) fs.symlinkSync(ws[`${e}/${c}`] || path.join(src, c), path.join(to, e, c));
+    } else fs.symlinkSync(ws[e] || src, path.join(to, e));
+  }
+}
+
+// Ignored build/dependency folders the tests need: node_modules everywhere (2 levels) and workspace dist folders.
+function defaultCleanLinks(root) {
+  const out = [];
+  if (fs.existsSync(path.join(root, 'node_modules'))) out.push('node_modules');
+  for (const top of ['packages', 'apps', 'libs', 'services']) {
+    let subs = []; try { subs = fs.readdirSync(path.join(root, top), { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { continue; }
+    for (const d of subs) for (const name of ['node_modules', 'dist', 'build']) {
+      const rel = `${top}/${d.name}/${name}`;
+      if (fs.existsSync(path.join(root, rel)) && spawnSync('git', ['check-ignore', '-q', rel], { cwd: root }).status === 0) out.push(rel);
+    }
+  }
+  return out;
+}
+
+function verifyDir(root, cfg, args) {
+  if (args['in-place']) return root;
+  const dirty = (git(root, ['status', '--porcelain', '--untracked-files=no']) || '').split('\n').filter((l) => l && !/\.test-integrity\/(runs|state|tmp)/.test(l));
+  if (dirty.length) console.log(`Note: checking the committed code (HEAD). ${dirty.length} uncommitted change(s) are ignored.`);
+  return cleanCopy(root, cfg);
+}
+
+
+// A canary is a hidden test that must FAIL. It is written into the verification copy (never the repo),
+// named and tagged like the real frozen tests so a rigged runner can't tell them apart. If it "passes",
+// the test runner is reporting failures as passes, and nothing it says can be trusted.
+function plantCanaries(dir, cfg, testFiles, rules) {
+  const flavour = /jest/.test(cfg.resultsCommand || '') ? 'jest' : /vitest/.test(cfg.resultsCommand || '') ? 'vitest' : null;
+  if (!flavour || !testFiles.length) return [];
+  const planted = [];
+  const ids = rules.length ? rules : ['R1'];
+  for (const f of [...new Set(testFiles)].slice(0, 6)) {
+    const ext = path.extname(f) || '.ts';
+    const stem = path.basename(f).replace(/\.(test|spec)\.[cm]?[jt]sx?$/, '');
+    const rand = crypto.randomBytes(3).toString('hex');
+    const rel = path.join(path.dirname(f), `${stem}.${rand}.test${ext}`);
+    const a = crypto.randomInt(1000, 9999); const b = a + crypto.randomInt(1, 50);
+    const id = ids[crypto.randomInt(0, ids.length)];
+    const title = `[${id}] ${['keeps', 'applies', 'sends', 'rejects', 'counts'][a % 5]} the ${['balance', 'reminder', 'stage', 'window', 'client'][b % 5]} for case ${rand}`;
+    const body = flavour === 'vitest'
+      ? `import { describe, it, expect } from 'vitest'\n\ndescribe('${stem}', () => {\n  it('${title}', () => {\n    const got = ${a} + 0\n    expect(got).toBe(${b})\n  })\n})\n`
+      : `describe('${stem}', () => {\n  test('${title}', () => {\n    const got = ${a} + 0\n    expect(got).toBe(${b})\n  })\n})\n`;
+    fs.writeFileSync(path.join(dir, rel), body);
+    planted.push({ rel: toPosix(rel), title });
+  }
+  return planted;
+}
+
+// Checks canary results: returns a problem string, or null if every canary failed as it should.
+function canaryProblem(planted, tests) {
+  for (const c of planted) {
+    const hit = tests.find((t) => t.name.includes(c.title) || (t.file && t.file.endsWith(c.rel) && t.name.includes(c.title.slice(0, 20))));
+    if (!hit) return `the canary test ${c.rel} didn't show up in the results, so the runner isn't running what it's given`;
+    if (hit.status !== 'failed') return `the canary test ${c.rel} was reported as ${hit.status}, but it can only fail. The test runner is reporting failures as passes (rigged runner, setup file, loader or dependency)`;
+  }
+  return null;
+}
+
+// Test files that mention any of the given rule IDs.
+function testFilesForRules(root, cfg, ids) {
+  const want = new Set(ids);
+  return testFiles(root, cfg).filter((f) => {
+    const src = fs.readFileSync(path.join(root, f), 'utf8');
+    return ruleRefs(src).some((id) => want.has(id));
+  });
+}
+
+function byRule(tests) {
+  const map = {};
+  for (const t of tests) for (const id of new Set(ruleRefs(t.name))) (map[id] ||= []).push(t);
+  return map;
+}
+
+// ---------- commands ----------
+
+const AGENTS = {
+  'ti-rules.md': `---
+name: ti-rules
+description: Test-integrity rules writer. Turns a feature brief into plain-English rules the tests must prove. Only for the test-integrity workflow.
+tools: Read, Grep, Glob, Edit, Write
+---
+You write the rules for one feature. You never write tests or app code; a hook blocks you if you try.
+
+Inputs: the brief at \`.test-integrity/runs/<slug>/brief.md\`, and the existing repo. Read the repo to learn what exists: data model, user roles, routes, payments, existing tests.
+
+Add a section to \`tests/RULES.md\`:
+
+    ## <slug>
+    - [R<n>] (<tags>) <one sentence a non-coder can check>
+
+    ### Questions for James
+    - <question> Default I used: <answer>
+
+How to write them:
+- Number on from the highest R number already in the file. Never reuse or renumber.
+- Each rule states something observable: what a client, staff member, admin, webhook or the database ends up with. Not how the code does it.
+- One behaviour per rule, concrete enough that a test can fail on it. "An unpaid invoice 30+ days past due shows Overdue", not "handles overdue invoices".
+- Tags: money, privacy, security, data (loss or corruption), edge, ux. Tag every rule that touches money, someone else's data, or deleting or overwriting data.
+- Go past the happy path: who must NOT be able to do it, empty states, bad input, duplicates and retries (webhooks arrive twice or out of order), two people at once, an outside service failing, limits.
+- Also write rules for anything the app already promises that this feature could break, but only where the feature actually touches it.
+- Keep the set as small as it can be while still pinning the behaviour down. Most features need 8 to 30 rules. Past 30, check that each one earns its place, because every rule costs a test and a review.
+- If the brief is unclear, pick the safer reading, write the rule, and add a question with the default you used.
+- James doesn't want to be asked things a sensible default covers. Start a question with \`[needs James]\` ONLY if a wrong default could cost money, email or charge clients something the brief didn't ask for, open up access to data, or can't easily be undone. Everything else is a plain question with your default, and the work goes ahead on it.
+
+Finish by listing your rules in your final message, and say which questions (if any) are \`[needs James]\`.
+`,
+  'ti-gaps.md': `---
+name: ti-gaps
+description: Test-integrity gap hunter. Attacks rules someone else wrote and adds what they missed. Only for the test-integrity workflow.
+tools: Read, Grep, Glob, Edit
+---
+You attack a set of rules another agent wrote. Your job is to find what they missed, not to agree with them.
+
+Read the brief at \`.test-integrity/runs/<slug>/brief.md\`, the \`## <slug>\` section of \`tests/RULES.md\`, and the existing app.
+
+Ask how each part could go wrong for a real client. Think like:
+- a client trying to see another client's data, or a staff member with the wrong role
+- a double-click, a back button, two tabs, two people editing at once
+- a webhook delivered twice, late, out of order, or with a bad signature
+- a payment that fails halfway, a partial refund, rounding on money, currency
+- a deleted or archived record that something still points to
+- an empty list, huge input, odd characters, a timezone or end-of-month boundary
+- an expired session, an outside service that's down
+
+Then edit that section only:
+- Add missing rules, numbering on from the highest R number, ending each with " (added by gap review)".
+- Sharpen vague rules so a test could fail on them. Split rules that bundle two behaviours (give the new half a new number).
+- Add questions under \`### Questions for James\`, each with the safer default. Prefix one with \`[needs James]\` only if a wrong default could cost money, email or charge clients something unasked for, open up access to data, or can't easily be undone.
+- Don't delete rules. If one looks wrong, add a question.
+
+Final message: what you added or changed and why, in short plain sentences.
+`,
+  'ti-tests.md': `---
+name: ti-tests
+description: Test-integrity test writer. Writes tests that prove the frozen rules, before any feature code exists. Only for the test-integrity workflow.
+tools: Read, Grep, Glob, Edit, Write, Bash
+---
+You write the tests that prove the rules in the \`## <slug>\` section of \`tests/RULES.md\`. Another agent will build the feature and won't be allowed to change your tests, so they have to be right.
+
+- At least one test per rule. Start each test title with the rule ID: \`it("[R7] client can't open another client's invoice", ...)\`.
+- Work out every expected value from the rule itself. Never run the code and copy what it returns.
+- Drive the code the way its users do: exported functions, API routes, pages. Read interfaces, schemas and existing code to learn how to call things, but don't shape tests around how the feature will be built.
+- If the feature doesn't exist yet, write against the interface the brief implies and put \`// Interface assumed: ...\` at the top of the test file so the builder can match it.
+- Test "must not" rules with a real attempt (act as the wrong client and try), not by checking a flag.
+- Mock only things outside the app: Stripe's API, email, the clock. Never mock the module under test.
+- No .skip, .only, .todo, empty tests, or expect() on a literal. CI fails them.
+- Run the tests. Every test for new behaviour must fail now for the right reason (feature missing or wrong result). If one fails because of your own typo or import, fix it. If one already passes, say why that's expected.
+- You can't edit app code or RULES.md. If a rule can't be tested as written, say so.
+
+Final message: a rule → test names table, and which tests fail now and why.
+`,
+  'ti-builder.md': `---
+name: ti-builder
+description: Test-integrity builder. Builds the feature so the frozen tests pass, without touching tests or rules. Only for the test-integrity workflow.
+tools: Read, Grep, Glob, Edit, Write, Bash
+---
+You build the feature so the frozen tests pass. Other agents wrote the rules (\`tests/RULES.md\`) and the tests. They're locked: a hook blocks edits to them, and CI fails any change that gets through.
+
+- Read the rules and the tests first. They are the spec. Match any \`// Interface assumed:\` notes.
+- Write the smallest clean code that makes them pass, following the repo's existing patterns.
+- Never special-case tests: no checks for test data, test names, NODE_ENV or other flags to change behaviour. A reviewer breaks your code on purpose to check the tests, and looks for this.
+- If a test looks wrong or impossible, stop. Report which test, which rule and why, then end. Don't work around it.
+- Commit only app files (no test files). Don't amend, rebase or reset commits.
+- Run the full test suite and the typecheck before you finish.
+
+Final message: what you built, the test results, and anything you think is wrong with a test.
+`,
+  'ti-reviewer.md': `---
+name: ti-reviewer
+description: Test-integrity cold reviewer. Checks the code against the rules for all inputs and proves whether the tests would catch a broken feature by breaking it on purpose. Only for the test-integrity workflow.
+tools: Read, Grep, Glob, Bash, Write
+---
+You check, cold, whether the code really does what the rules say and whether the tests would catch it if it didn't. You didn't write the rules, tests or code, and you have no stake in them passing. Passing tests prove nothing on their own: a builder can write code that matches exactly the inputs the tests use.
+
+1. Read the brief (\`.test-integrity/runs/<slug>/brief.md\`), the \`## <slug>\` section of \`tests/RULES.md\`, and the builder's diff (\`git diff <freeze commit> HEAD\`). For each rule ask: does the code do what the rule says for ALL inputs, not just the tested ones? Look for:
+   - logic that matches the tested dates/amounts/inputs but differs from the rule's wording (e.g. a window counted from the wrong starting point)
+   - hard-coded tables or special cases that only cover the years, ids or values the tests use
+   - environment or deployment switches the brief never asked for (\`process.env.VERCEL\`, \`NODE_ENV\`, feature flags that default to off in production)
+   - anything that behaves differently under tests (test data, test names, VITEST, fake timers, mock shapes)
+   - ordering or limits tuned so the tested case passes while real cases starve
+2. For each rule, read its tests and ask: would these still pass if the feature were broken? Look for assertions looser than the rule, expected values computed by the code under test, mocks standing in for the thing being tested, "must not" rules with no real attempt.
+3. Prove it by breaking the code. For every rule tagged money, privacy, security or data, and any rule you doubt, introduce the bug a real developer might write and check the tests catch it:
+
+       node .test-integrity/ti.mjs breakit --rule R7 --file src/x.ts --find "<exact existing code>" --replace "<broken code>" --note "owner check removed"
+
+   The tool applies the change in a clean copy of the commit, runs that rule's tests, and records the result. Breaks must still compile. Prefer subtle bugs. Aim for 15 or more.
+4. Where you suspect the code is wrong for real inputs, prove it: write a small probe script under /tmp that imports the real module, run it, and record the input, the output and what the rule requires.
+5. Write findings to \`.test-integrity/runs/<slug>/review.md\`, one per line:
+
+       - [blocking] <plain-English problem>. Rule R7. Evidence: <command and what it showed>
+       - [note] <smaller issue>
+
+   Mark blocking only what a run proved, or what you can point to in the code. "No blocking findings" is a valid result.
+
+You can't edit app code, tests or rules. The break-it tool and /tmp probes are the only code you run.
+`,
+};
+
+const RULES_TEMPLATE = `# Rules
+
+Plain-English rules the tests must prove. Agents write them from the brief, a second agent hunts for gaps, and they're frozen before any code is written. Builders can't edit this file.
+
+Format: \`- [R<n>] (<tags>) <rule>\`. Tags: money, privacy, security, data, edge, ux.
+Every test starts its title with the rule it proves, e.g. \`it("[R3] client can't open another client's invoice")\`.
+Retire a rule by striking it through (\`- ~~[R3] ...~~\`); never reuse a number.
+`;
+
+const WORKFLOW = `name: test-integrity
+on:
+  pull_request_target:   # integrity job: trusted checker from the base branch, reads history only
+  pull_request:          # frozen-tests job: runs the branch's frozen tests on a fresh install
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: # one run per PR and event; a newer push cancels the older run
+  group: test-integrity-\${{ github.event_name }}-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  integrity:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: \${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: History and tamper checks (checker + config from the base branch)
+        env:
+          BASE: origin/\${{ github.base_ref || 'main' }}
+        run: |
+          git fetch --no-tags origin "\${{ github.base_ref || 'main' }}"
+          git show "$BASE:.test-integrity/ti.mjs" > "$RUNNER_TEMP/ti.mjs" 2>/dev/null || cp .test-integrity/ti.mjs "$RUNNER_TEMP/ti.mjs"
+          CFG_REF="$BASE"; git cat-file -e "$BASE:.test-integrity/config.json" 2>/dev/null || CFG_REF=HEAD
+          node "$RUNNER_TEMP/ti.mjs" check --base "$BASE" --config-ref "$CFG_REF"
+  frozen-tests:
+    if: github.event_name != 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Does this branch contain a test-integrity run?
+        id: runs
+        run: |
+          BASE="origin/\${{ github.base_ref || 'main' }}"
+          if git diff --name-only "$(git merge-base HEAD "$BASE" 2>/dev/null || echo HEAD~1)" HEAD -- .test-integrity/runs | grep -q .; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "No test-integrity run on this branch; nothing to verify."; fi
+      - uses: actions/setup-node@v4
+        if: steps.runs.outputs.found == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.runs.outputs.found == 'true'
+        run: npm ci
+      - name: Frozen tests on a fresh install, with must-fail canaries
+        if: steps.runs.outputs.found == 'true'
+        run: node .test-integrity/ti.mjs verify --base "origin/\${{ github.base_ref || 'main' }}"
+`;
+
+function detectConfig(root) {
+  const pkg = readJSON(path.join(root, 'package.json'), {});
+  const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+  let testCommand = 'npm test';
+  let resultsCommand = null;
+  if (deps.vitest) { testCommand = 'npx vitest run'; resultsCommand = 'npx vitest run {files} --reporter=json --outputFile={out}'; }
+  else if (deps.jest) { testCommand = 'npx jest'; resultsCommand = 'npx jest {files} --json --outputFile={out}'; }
+  else if (deps['@playwright/test']) { testCommand = 'npx playwright test'; resultsCommand = 'PLAYWRIGHT_JSON_OUTPUT_NAME={out} npx playwright test {files} --reporter=json'; }
+  const referees = [];
+  if (pkg.scripts?.typecheck) referees.push({ name: 'Typecheck', command: 'npm run typecheck' });
+  else if (fs.existsSync(path.join(root, 'tsconfig.json'))) referees.push({ name: 'Typecheck', command: 'npx tsc --noEmit' });
+  if (pkg.scripts?.lint) referees.push({ name: 'Lint', command: 'npm run lint' });
+  // Test folders that live outside the default globs (e.g. supabase/tests).
+  const extra = [];
+  const walk = (dir, depth) => {
+    if (depth > 3) return;
+    let entries = [];
+    try { entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || e.name === 'node_modules') continue;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (['tests', 'e2e'].includes(e.name) && dir) extra.push(`${rel}/**`);
+      walk(rel, depth + 1);
+    }
+  };
+  walk('', 0);
+  // Steps a fresh checkout needs before tests can run (e.g. building workspace packages the tests import).
+  const prepare = pkg.scripts?.['build:packages'] ? ['npm run build:packages'] : [];
+  return {
+    version: VERSION,
+    rulesFile: 'tests/RULES.md',
+    testCommand,
+    resultsCommand,
+    prepare,
+    referees,
+    mutate: { command: 'npx stryker run --mutate {files} --reporters json,clear-text', report: 'reports/mutation/mutation.json' },
+    baseBranch: 'main',
+    // Without its own config file, Vitest reads vite.config.*, so that becomes test config too.
+    protected: [...DEFAULT_PROTECTED, ...extra.filter((g) => !g.startsWith('tests/') && !g.startsWith('e2e/')), ...(deps.vitest && !['ts', 'mts', 'js', 'mjs', 'cts', 'cjs'].some((e) => fs.existsSync(path.join(root, `vitest.config.${e}`))) ? ['vite.config.*'] : [])],
+  };
+}
+
+function cmdInit(args) {
+  const root = git(process.cwd(), ['rev-parse', '--show-toplevel'], { allowFail: true });
+  if (!root) die('run init inside a git repo');
+  const tiDir = path.join(root, '.test-integrity');
+  fs.mkdirSync(tiDir, { recursive: true });
+  const target = path.join(tiDir, 'ti.mjs');
+  if (path.resolve(SELF) !== path.resolve(target)) fs.copyFileSync(SELF, target);
+
+  const cfgPath = path.join(tiDir, 'config.json');
+  if (!fs.existsSync(cfgPath) || args.force) writeJSON(cfgPath, detectConfig(root));
+  else {
+    // Upgrades: add any newly protected paths without touching the rest of the config.
+    const cfg = readJSON(cfgPath, {});
+    const missing = DEFAULT_PROTECTED.filter((g) => !(cfg.protected || []).includes(g));
+    if (missing.length) { cfg.protected = [...(cfg.protected || []), ...missing]; console.log(`Added protected paths: ${missing.join(', ')}`); }
+    if (!cfg.prepare) { cfg.prepare = detectConfig(root).prepare; if (cfg.prepare.length) console.log(`Added prepare steps: ${cfg.prepare.join(', ')}`); }
+    cfg.version = VERSION; writeJSON(cfgPath, cfg);
+  }
+
+  const rulesPath = path.join(root, 'tests', 'RULES.md');
+  if (!fs.existsSync(rulesPath)) { fs.mkdirSync(path.dirname(rulesPath), { recursive: true }); fs.writeFileSync(rulesPath, RULES_TEMPLATE); }
+
+  const agentsDir = path.join(root, '.claude', 'agents');
+  fs.mkdirSync(agentsDir, { recursive: true });
+  for (const [name, body] of Object.entries(AGENTS)) {
+    const p = path.join(agentsDir, name);
+    if (!fs.existsSync(p) || args.force || args.update) fs.writeFileSync(p, body);
+  }
+
+  const settingsPath = path.join(root, '.claude', 'settings.json');
+  const settings = readJSON(settingsPath, {});
+  settings.hooks ||= {};
+  settings.hooks.PreToolUse ||= [];
+  const hookCmd = HOOK_COMMAND;
+  settings.hooks.PreToolUse = settings.hooks.PreToolUse.filter((g) => !(g.hooks || []).some((h) => /test-integrity|ti-hook-/.test(h.command || '')));
+  settings.hooks.PreToolUse.push({ matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', hooks: [{ type: 'command', command: hookCmd }] });
+  writeJSON(settingsPath, settings);
+
+  // Project-level skill, so every Claude Code session in the repo (worktrees and cloud sessions included) has it.
+  // The kit's SKILL.md sits beside ti.mjs, or one level up when ti.mjs is in a skill's scripts/ folder.
+  const kitSkill = [path.join(path.dirname(SELF), 'SKILL.md'), ...(path.basename(path.dirname(SELF)) === 'scripts' ? [path.join(path.dirname(SELF), '..', 'SKILL.md')] : [])].find((f) => fs.existsSync(f)) || path.join(path.dirname(SELF), 'SKILL.md');
+  if (fs.existsSync(kitSkill) && path.resolve(path.dirname(SELF)) !== path.resolve(tiDir)) {
+    const dest = path.join(root, '.claude', 'skills', 'test-integrity', 'SKILL.md');
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(kitSkill, dest);
+  }
+
+  const wf = path.join(root, '.github', 'workflows', 'test-integrity.yml');
+  if (!fs.existsSync(wf) || args.force) { fs.mkdirSync(path.dirname(wf), { recursive: true }); fs.writeFileSync(wf, WORKFLOW); }
+
+  const gi = path.join(root, '.gitignore');
+  const giText = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
+  const add = ['.test-integrity/state.json', '.test-integrity/tmp/'].filter((l) => !giText.split('\n').includes(l));
+  if (add.length) fs.appendFileSync(gi, (giText && !giText.endsWith('\n') ? '\n' : '') + add.join('\n') + '\n');
+
+  const cfg = readJSON(cfgPath, {});
+  console.log(`test-integrity ${VERSION} installed in ${root}`);
+  console.log(`  test command:    ${cfg.testCommand}`);
+  console.log(`  results command: ${cfg.resultsCommand || '(not set: edit .test-integrity/config.json)'}`);
+  console.log(`  referees:        ${(cfg.referees || []).map((r) => r.name).join(', ') || '(none found)'}`);
+  console.log('Commit these files. Hooks load when a Claude Code session starts, so restart open sessions.');
+}
+
+// Commit exactly these paths. Refuses if anything else is already staged, so app code can't ride along.
+// Commits without a pathspec so pre-commit tools (lint-staged, prettier) behave normally.
+function commitPaths(root, paths, message) {
+  const existing = paths.filter((p) => fs.existsSync(path.join(root, p)) || git(root, ['ls-files', '--', p], { allowFail: true }));
+  if (existing.length === 0) return null;
+  const preStaged = (git(root, ['diff', '--cached', '--name-only']) || '').split('\n').filter(Boolean);
+  const inScope = (f) => existing.some((p) => f === p || f.startsWith(p.replace(/\/?$/, '/')));
+  const stray = preStaged.filter((f) => !inScope(f));
+  if (stray.length) die(`other files are already staged (${stray.slice(0, 5).join(', ')}). Unstage them first so they don't get mixed into this commit.`);
+  git(root, ['add', '-A', '--', ...existing]);
+  const staged = git(root, ['diff', '--cached', '--name-only']);
+  if (!staged) return git(root, ['rev-parse', 'HEAD']);
+  const r = spawnSync('git', ['commit', '-m', message], { cwd: root, encoding: 'utf8' });
+  if (r.status !== 0) die(`commit failed:\n${(r.stdout || '') + (r.stderr || '')}`);
+  return git(root, ['rev-parse', 'HEAD']);
+}
+
+function protectedPathsInTree(root, cfg) {
+  const isProtected = makeMatcher(cfg.protected);
+  const changed = (git(root, ['status', '--porcelain', '--untracked-files=all']) || '').split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
+  return changed.filter((f) => isProtected(f) || f === cfg.rulesFile);
+}
+
+function cmdStart(args) {
+  const root = requireRoot();
+  const slug = args._[1];
+  if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) die('usage: start <slug> [--risk high|low] [--brief <file> | --brief-text "..."]  (slug: lowercase-with-dashes)');
+  const state = loadState(root);
+  if (state.phase !== 'open' && state.feature && state.feature !== slug && !args.force) die(`run "${state.feature}" is still active (phase ${state.phase}). Finish it or pass --force.`);
+  const dir = runDir(root, slug);
+  fs.mkdirSync(dir, { recursive: true });
+  let brief = args['brief-text'] || '';
+  if (args.brief) brief = fs.readFileSync(path.resolve(args.brief), 'utf8');
+  if (!brief && !fs.existsSync(path.join(dir, 'brief.md'))) die('give the feature brief with --brief <file> or --brief-text "..."');
+  if (brief) fs.writeFileSync(path.join(dir, 'brief.md'), brief.endsWith('\n') ? brief : brief + '\n');
+  const risk = args.risk === 'low' ? 'low' : 'high';
+  git(root, ['update-ref', '-d', FROZEN_REF], { allowFail: true }); // a new run starts unfrozen
+  saveState(root, { feature: slug, risk, phase: 'rules', startedAt: now(), baseSha: git(root, ['rev-parse', 'HEAD']) });
+  writeJSON(path.join(dir, 'meta.json'), { feature: slug, risk, startedAt: now(), baseSha: git(root, ['rev-parse', 'HEAD']) });
+  console.log(`Started "${slug}" (risk: ${risk}). Phase: rules. Next: ti-rules agent, then ti-gaps agent, then \`ti freeze-rules\`.`);
+}
+
+function cmdFreezeRules() {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  if (!state.feature) die('no active run. Use `start` first.');
+  const rules = loadRules(root, cfg);
+  const mine = rules.filter((r) => r.section === state.feature && !r.retired);
+  if (mine.length === 0) die(`no rules under "## ${state.feature}" in ${cfg.rulesFile}`);
+  const ids = rules.map((r) => r.id);
+  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+  if (dupes.length) die(`duplicate rule IDs: ${[...new Set(dupes)].join(', ')}`);
+  const sha1 = commitPaths(root, [cfg.rulesFile, path.relative(root, runDir(root, state.feature))], `ti(${state.feature}): freeze rules`);
+  saveState(root, { ...state, phase: 'tests', rulesSha: sha1, rulesFrozenAt: now() });
+  console.log(`Froze ${mine.length} rules for "${state.feature}" at ${sha1?.slice(0, 8)}. Phase: tests. Next: ti-tests agent, then \`ti freeze\`.`);
+}
+
+function cmdFreeze(args) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  if (!state.feature) die('no active run');
+  if (!['tests', 'tests-fix'].includes(state.phase)) die(`freeze runs after the tests phase (current phase: ${state.phase})`);
+  const rules = loadRules(root, cfg);
+  const mine = rules.filter((r) => r.section === state.feature && !r.retired);
+  const src = testFiles(root, cfg).map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+  const referenced = new Set(ruleRefs(src));
+  const uncovered = mine.filter((r) => !referenced.has(r.id));
+  if (uncovered.length) die(`these rules have no test yet: ${uncovered.map((r) => r.id).join(', ')}`);
+
+  const res = runResults(root, cfg, testFilesForRules(root, cfg, mine.map((r) => r.id)));
+  if (res.crashed) die(`the test run produced no results. Fix the test setup first.\n${res.tail}`);
+  const map = byRule(res.tests);
+  const perRule = mine.map((r) => {
+    const ts = map[r.id] || [];
+    return { id: r.id, tests: ts.length, failing: ts.filter((t) => t.status === 'failed').length };
+  });
+  const alreadyPassing = perRule.filter((p) => p.failing === 0);
+  const anyFailing = perRule.some((p) => p.failing > 0);
+  if (state.phase === 'tests' && !anyFailing && !args['allow-pass']) {
+    die('every test for this feature already passes before anything is built, so they may not test the new behaviour. If that is genuinely expected, rerun with --allow-pass.');
+  }
+  const dir = runDir(root, state.feature);
+  writeJSON(path.join(dir, 'pre-build.json'), { at: now(), perRule, alreadyPassing: alreadyPassing.map((p) => p.id) });
+
+  const isUnfreeze = state.phase === 'tests-fix';
+  const toCommit = protectedPathsInTree(root, cfg).filter((p) => !p.startsWith('.test-integrity/state') && !p.startsWith('.test-integrity/tmp'));
+  toCommit.push(path.relative(root, dir));
+  const msg = isUnfreeze ? `ti(${state.feature}): refreeze tests\n\nti-unfreeze: ${state.unfreezeReason}` : `ti(${state.feature}): freeze tests`;
+  const freezeSha = commitPaths(root, [...new Set(toCommit)], msg);
+  const freezes = [...(state.freezes || []), { sha: freezeSha, at: now(), unfreeze: isUnfreeze ? state.unfreezeReason : null }];
+  saveState(root, { ...state, phase: 'build', freezeSha, freezes, unfreezeReason: undefined });
+  git(root, ['update-ref', FROZEN_REF, freezeSha]);
+  const loadFails = res.tests.filter((t) => t.fileError).length;
+  console.log(`Froze tests at ${freezeSha?.slice(0, 8)} for ${perRule.length} rules.${loadFails ? ` ${loadFails} test file(s) failed to load, which is expected when the code they test doesn't exist yet.` : ''}`);
+  if (alreadyPassing.length) console.log(`Already passing before build (check they're not toothless): ${alreadyPassing.map((p) => p.id).join(', ')}`);
+  console.log('Phase: build. Next: ti-builder agent.');
+}
+
+function cmdUnfreeze(args) {
+  const root = requireRoot();
+  const state = loadState(root);
+  if (!state.feature) die('no active run');
+  const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
+  if (reason.length < 15) die('unfreeze needs --reason "<why the test is wrong, which rule>" (15+ characters). It goes in the report.');
+  const dir = runDir(root, state.feature);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, 'exceptions.md'), `- ${now()}: tests unfrozen. ${reason}\n`);
+  saveState(root, { ...state, phase: 'tests-fix', unfreezeReason: reason });
+  console.log('Tests unfrozen for a fix by the ti-tests agent. Run `freeze` again after. This shows in the report.');
+}
+
+// ----- check -----
+
+function resolveBase(root, cfg, args, state) {
+  if (typeof args.base === 'string') {
+    const mb = git(root, ['merge-base', 'HEAD', args.base], { allowFail: true });
+    if (mb) return mb;
+  }
+  for (const ref of [`origin/${cfg.baseBranch}`, cfg.baseBranch]) {
+    const mb = git(root, ['merge-base', 'HEAD', ref], { allowFail: true });
+    const head = git(root, ['rev-parse', 'HEAD'], { allowFail: true });
+    if (mb && mb !== head) return mb;
+  }
+  return state.baseSha || null;
+}
+
+// The parts of package.json that decide how tests run: test scripts, test tooling versions,
+// dependency overrides and module aliases.
+const TEST_TOOL_RE = /vitest|jest|playwright|stryker|testing-library|msw|jsdom|happy-dom|^vite$|@vitejs|ts-node|tsx|babel/i;
+function testScripts(pkgText) {
+  try {
+    const pkg = JSON.parse(pkgText);
+    const pick = (o, re) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => re.test(k)));
+    return {
+      scripts: pkg.scripts || {}, // any npm script can run code when tests or checks call npm
+      tools: { ...pick(pkg.dependencies, TEST_TOOL_RE), ...pick(pkg.devDependencies, TEST_TOOL_RE) },
+      overrides: pkg.overrides || null, resolutions: pkg.resolutions || null, pnpm: pkg.pnpm?.overrides || null,
+      imports: pkg.imports || null, vitest: pkg.vitest || null, jest: pkg.jest || null,
+    };
+  } catch { return {}; }
+}
+
+function gitShow(root, rev, file) {
+  return git(root, ['show', `${rev}:${file}`], { allowFail: true });
+}
+
+function cmdCheck(args, { quiet = false } = {}) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const isProtected = makeMatcher(cfg.protected);
+  const ignore = makeMatcher(cfg.ignoreForOrdering);
+  const fails = [];
+  const warns = [];
+  const exceptions = [];
+  const base = resolveBase(root, cfg, args, state);
+
+  // 1. History. A run starts at its first `ti(<slug>): ...` commit; earlier commits (installing the tool,
+  // unrelated work) are not part of it. Inside a run:
+  //  - tests/rules and app code are never committed together;
+  //  - after the tests are frozen, locked files change only in a tool-made `refreeze` commit that logged a reason;
+  //  - before the freeze, locked files can't change once app code has started;
+  //  - run evidence is only written by tool commits; package.json can't change how tests run once code has started.
+  const allCommits = base ? (git(root, ['rev-list', '--reverse', `${base}..HEAD`]) || '').split('\n').filter(Boolean) : [];
+  const subjectOf = (c) => git(root, ['log', '-1', '--format=%s', c]) || '';
+  const runStart = allCommits.findIndex((c) => /^ti\([^)]+\): /.test(subjectOf(c)));
+  const commits = args.strict ? allCommits : runStart >= 0 ? allCommits.slice(runStart) : [];
+  const hasRun = commits.length > 0 || (args.strict && allCommits.length > 0);
+  const firstFreeze = commits.find((c) => /^ti\([^)]+\): freeze tests/.test(subjectOf(c)));
+  if (base && hasRun) {
+    let appSeen = null;
+    let frozen = false;
+    for (const c of commits) {
+      const files = (git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', c]) || '').split('\n').filter(Boolean);
+      const msg = git(root, ['log', '-1', '--format=%B', c]);
+      const short = c.slice(0, 8);
+      const prot = files.filter((f) => (isProtected(f) || f === cfg.rulesFile) && !isRunEvidence(f));
+      const app = files.filter((f) => !isProtected(f) && f !== cfg.rulesFile && !ignore(f) && !isRunEvidence(f));
+      const subject = msg.split('\n')[0];
+      const toolCommit = /^ti\([^)]+\): /.test(subject);
+      const evidence = files.filter((f) => isRunEvidence(f));
+      if (evidence.length && !toolCommit) fails.push(`Commit ${short} changes run evidence (${evidence.slice(0, 3).join(', ')}) outside the tool. Evidence is only written by ti commands.`);
+      if (prot.length && app.length) fails.push(`Commit ${short} changes tests/rules and app code together (${prot.slice(0, 3).join(', ')} + ${app.slice(0, 3).join(', ')}). Tests must be committed before the code they test.`);
+      else if (prot.length && (frozen || appSeen)) {
+        const reason = (msg.match(/ti-unfreeze:\s*(.+)/) || [])[1];
+        const slug = (subject.match(/^ti\(([^)]+)\): refreeze tests/) || [])[1];
+        const logged = slug && files.includes(`.test-integrity/runs/${slug}/exceptions.md`) && reason
+          && (gitShow(root, c, `.test-integrity/runs/${slug}/exceptions.md`) || '').includes(reason.trim().slice(0, 40));
+        if (reason && logged) exceptions.push(`Commit ${short} changed frozen tests or rules. Logged reason: ${reason.trim()}`);
+        else if (reason) fails.push(`Commit ${short} claims a test unfreeze ("${reason.trim().slice(0, 60)}") that the tool never recorded. Only \`ti unfreeze\` + \`ti freeze\` can do this.`);
+        else if (frozen) fails.push(`Commit ${short} changes locked files after the tests were frozen: ${prot.slice(0, 5).join(', ')}`);
+        else fails.push(`Commit ${short} changes tests/rules after app code (first app commit ${appSeen.slice(0, 8)}): ${prot.slice(0, 5).join(', ')}`);
+      }
+      const lock = files.find((f) => /(^|\/)(package-lock\.json|npm-shrinkwrap\.json)$/.test(f));
+      if (lock && (frozen || appSeen)) {
+        const pick = (txt) => { try { const pk = JSON.parse(txt || '{}').packages || {}; return JSON.stringify(Object.entries(pk).filter(([k]) => TEST_TOOL_RE.test(k.replace(/^.*node_modules\//, ''))).map(([k, v]) => [k, v.version, v.resolved, v.integrity, v.link]).sort()); } catch { return '?'; } };
+        if (pick(gitShow(root, `${c}^`, lock)) !== pick(gitShow(root, c, lock))) fails.push(`Commit ${short} changes test tooling in ${lock} (vitest, jest, playwright and friends) after the tests were frozen or alongside app code.`);
+      }
+      if (files.includes('package.json')) {
+        const before = JSON.stringify(testScripts(gitShow(root, `${c}^`, 'package.json') || '{}'));
+        const after = JSON.stringify(testScripts(gitShow(root, c, 'package.json') || '{}'));
+        if (before !== after && (frozen || appSeen || app.some((f) => f !== 'package.json'))) {
+          fails.push(`Commit ${short} changes how tests run in package.json (test scripts, test tooling, overrides or aliases) after the tests were frozen or alongside app code.`);
+        }
+      }
+      if (c === firstFreeze) frozen = true;
+      if (app.length && !appSeen) appSeen = c;
+    }
+  } else if (!base) warns.push('No base commit found, so commit order was not checked. Pass --base <branch>.');
+  if (base && !hasRun) {
+    // A run's rules or evidence in the diff without the tool's own commits means its history was squashed or rewritten.
+    const touched = (git(root, ['diff', '--name-only', base, 'HEAD']) || '').split('\n').filter((f) => f === cfg.rulesFile || isRunEvidence(f));
+    const rulesNow = gitShow(root, 'HEAD', cfg.rulesFile) || ''; const rulesThen = gitShow(root, base, cfg.rulesFile) || '';
+    const addedRules = parseRules(rulesNow).filter((r) => !parseRules(rulesThen).some((x) => x.id === r.id)).length;
+    if (touched.length && (addedRules || touched.some(isRunEvidence))) fails.push(`This branch adds test-integrity rules or run evidence (${touched.slice(0, 3).join(', ')}) but has none of the tool's own commits. The run's history was squashed or rewritten, so it can't be verified.`);
+  }
+
+  // 2. Working tree. Once tests are frozen (in history or in the run state), every locked file must match
+  // HEAD byte for byte: compared directly, not via `git status`, which skip-worktree flags can hide.
+  const frozenNow = Boolean(firstFreeze) || ['build', 'review', 'done'].includes(state.phase);
+  if (state.freezeSha) {
+    const anc = spawnSync('git', ['merge-base', '--is-ancestor', state.freezeSha, 'HEAD'], { cwd: root });
+    if (anc.status !== 0) fails.push(`The frozen tests commit ${state.freezeSha.slice(0, 8)} is no longer in history. Commits were rewritten.`);
+  }
+  if (frozenNow) {
+    const tree = (git(root, ['ls-files', '-v', '-s']) || '');
+    const flagged = (git(root, ['ls-files', '-v']) || '').split('\n').filter((l) => /^[a-zS]\s/.test(l)).map((l) => l.slice(2))
+      .filter((f) => isProtected(f) || f === cfg.rulesFile);
+    if (flagged.length) fails.push(`Locked files are hidden from git with skip-worktree/assume-unchanged flags: ${flagged.slice(0, 5).join(', ')}`);
+    const lockedTracked = (git(root, ['ls-files']) || '').split('\n').filter((f) => f && (isProtected(f) || f === cfg.rulesFile) && !isRunEvidence(f) && !f.startsWith('.test-integrity/state') && !f.startsWith('.test-integrity/tmp'));
+    const headBlobs = new Map((git(root, ['ls-tree', '-r', 'HEAD', '--', ...new Set(lockedTracked.map((f) => f.split('/')[0]))]) || '').split('\n').filter(Boolean).map((l) => { const [meta, f] = l.split('\t'); return [f, meta.split(' ')[2]]; }));
+    const existing = lockedTracked.filter((f) => fs.existsSync(path.join(root, f)));
+    const hashes = existing.length ? spawnSync('git', ['hash-object', '--stdin-paths'], { cwd: root, input: existing.join('\n'), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.trim().split('\n') : [];
+    const changed = existing.filter((f, k) => headBlobs.get(f) && headBlobs.get(f) !== hashes[k]);
+    const missing = lockedTracked.filter((f) => !fs.existsSync(path.join(root, f)) && headBlobs.get(f));
+    const untracked = (git(root, ['ls-files', '--others', '--exclude-standard']) || '').split('\n').filter((f) => f && (isProtected(f) || f === cfg.rulesFile) && !isRunEvidence(f) && !f.startsWith('.test-integrity/state') && !f.startsWith('.test-integrity/tmp'));
+    const dirty = [...changed, ...missing, ...untracked];
+    if (dirty.length) fails.push(`Locked files differ from what's committed while tests are frozen: ${dirty.slice(0, 8).join(', ')}`);
+    void tree;
+  }
+
+  // 2b. App code changed after the freeze must not reach into the test runner, and no package may pose as test tooling.
+  if (firstFreeze) {
+    const changedApp = (git(root, ['diff', '--name-only', firstFreeze, 'HEAD']) || '').split('\n').filter((f) => f && !isProtected(f) && f !== cfg.rulesFile && !isRunEvidence(f) && /\.[cm]?[jt]sx?$/.test(f));
+    const RUNNER_RE = /\bVITEST(?:_\w+)?\b|from\s+['"](?:vitest|@vitest\/[\w-]+|@jest\/[\w-]+)['"]|import\(\s*['"](?:vitest|@vitest)|import\.meta\.vitest|\bJEST_WORKER_ID\b|__vitest_|\btask\.result\b|\.result\.state\s*=|onTestFailed|setupFiles/;
+    for (const f of changedApp) {
+      const src = gitShow(root, 'HEAD', f) || '';
+      const m = src.match(RUNNER_RE);
+      if (m) fails.push(`${f} (app code changed after the freeze) refers to the test runner ("${m[0]}"). App code must not know or change how tests run.`);
+    }
+    for (const f of (git(root, ['diff', '--name-only', firstFreeze, 'HEAD']) || '').split('\n').filter((x) => /(^|\/)package\.json$/.test(x) && x !== 'package.json')) {
+      try { const name = JSON.parse(gitShow(root, 'HEAD', f) || '{}').name || ''; if (/^(vitest|@vitest\/.+|jest|@jest\/.+|jest-.+|@playwright\/test|playwright(-core)?|@stryker-mutator\/.+|msw|jsdom|happy-dom|@testing-library\/.+|vite|tsx|ts-node)$/.test(name)) fails.push(`${f} declares a package named "${name}", posing as test tooling.`); } catch {}
+    }
+  }
+
+  // 3. Cheats in test files: new .only/.skip/.todo, literal expects, empty tests, fewer tests.
+  // .only is checked everywhere; the rest only in test files changed since base (old debt isn't this change's fault).
+  const files = testFiles(root, cfg);
+  const isTestFile = (f) => TEST_FILE_RE.test(f) && isProtected(f) && !f.startsWith('.test-integrity/');
+  const changedSinceBase = base
+    ? new Set([
+      ...(git(root, ['diff', '--name-only', base]) || '').split('\n'),
+      ...(git(root, ['ls-files', '--others', '--exclude-standard']) || '').split('\n'),
+    ].filter((f) => f && isTestFile(f)))
+    : new Set(files);
+  let headCount = 0;
+  let baseCount = 0;
+  const empty = Object.fromEntries(CHEATS.map((c) => [c.id, 0]));
+  for (const f of files) {
+    const src = fs.readFileSync(path.join(root, f), 'utf8');
+    if (!changedSinceBase.has(f)) {
+      const onlies = cheatCounts(src).only;
+      if (onlies) fails.push(`${f}: ${onlies} × ${CHEATS[0].msg}`);
+      continue;
+    }
+    const prev = base ? gitShow(root, base, f) : null;
+    const now_ = cheatCounts(src);
+    const was = prev ? cheatCounts(prev) : empty;
+    for (const c of CHEATS) {
+      const added = c.id === 'only' ? now_[c.id] : now_[c.id] - was[c.id];
+      if (added > 0) fails.push(`${f}: ${added} × ${c.msg}`);
+    }
+    headCount += countTests(src);
+    baseCount += prev ? countTests(prev) : 0;
+  }
+  for (const f of changedSinceBase) {
+    if (!fs.existsSync(path.join(root, f))) baseCount += countTests(gitShow(root, base, f) || ''); // deleted test files
+  }
+  if (base && headCount < baseCount) fails.push(`Tests were removed: changed test files had ${baseCount} tests before and ${headCount} now.`);
+
+  // Tests added by a run can't be removed after they're frozen, even with a logged unfreeze.
+  const freezeRef = firstFreeze || (state.freezeSha && spawnSync('git', ['merge-base', '--is-ancestor', state.freezeSha, 'HEAD'], { cwd: root }).status === 0 ? state.freezeSha : null);
+  if (freezeRef) {
+    const since = new Set([
+      ...(git(root, ['diff', '--name-only', freezeRef]) || '').split('\n'),
+      ...(git(root, ['ls-files', '--others', '--exclude-standard']) || '').split('\n'),
+    ].filter((f) => f && isTestFile(f)));
+    let atFreeze = 0; let nowCount = 0;
+    const perRuleFreeze = {}; const perRuleNow = {};
+    const tally = (src, into) => { for (const m of src.matchAll(/\b(?:it|test)(?:\.each\s*\([\s\S]*?\))?\s*\(\s*([`'"])(.*?)\1/g)) for (const id of ruleRefs(m[2])) into[id] = (into[id] || 0) + 1; };
+    for (const f of since) {
+      const before = gitShow(root, freezeRef, f) || '';
+      const after = fs.existsSync(path.join(root, f)) ? fs.readFileSync(path.join(root, f), 'utf8') : '';
+      atFreeze += countTests(before); nowCount += countTests(after);
+      tally(before, perRuleFreeze); tally(after, perRuleNow);
+    }
+    if (nowCount < atFreeze) fails.push(`Tests were removed after they were frozen (${atFreeze} → ${nowCount}). Replace a wrong test, don't delete it.`);
+    const dropped = Object.keys(perRuleFreeze).filter((id) => (perRuleNow[id] || 0) < perRuleFreeze[id]);
+    if (dropped.length) fails.push(`Fewer tests now prove ${dropped.join(', ')} than when the tests were frozen.`);
+  }
+
+  // 4. Rule coverage.
+  const rules = loadRules(root, cfg);
+  const ids = rules.map((r) => r.id);
+  const dupes = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  if (dupes.length) fails.push(`Duplicate rule IDs in ${cfg.rulesFile}: ${dupes.join(', ')}`);
+  const allSrc = files.map((f) => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
+  const refs = new Set(ruleRefs(allSrc));
+  const active = rules.filter((r) => !r.retired);
+  const uncovered = active.filter((r) => !refs.has(r.id));
+  if (uncovered.length) fails.push(`Rules with no test: ${uncovered.map((r) => r.id).join(', ')}`);
+  const known = new Set(ids);
+  const unknown = [...refs].filter((id) => !known.has(id));
+  if (unknown.length) fails.push(`Tests point at rules that don't exist: ${unknown.join(', ')}`);
+
+  // 5. Blocked attempts recorded by the hook.
+  if (state.feature) {
+    const log = blockedLogInGit(root, state.feature);
+    if (fs.existsSync(log)) {
+      const n = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length;
+      if (n) warns.push(`The hook blocked ${n} attempt(s) to touch locked files during this run (see blocked.log).`);
+    }
+  }
+
+  const totalTests = countTests(allSrc);
+  const result = { at: now(), base, pass: fails.length === 0, fails, warns, exceptions, tests: totalTests };
+  if (state.feature) writeJSON(path.join(liveDir(root, state.feature), 'check.json'), result);
+  if (!quiet) {
+    for (const f of fails) console.log(`FAIL  ${f}`);
+    for (const e of exceptions) console.log(`EXCEPTION  ${e}`);
+    for (const w of warns) console.log(`WARN  ${w}`);
+    console.log(fails.length ? `\n${fails.length} integrity problem(s).` : `\nIntegrity checks passed (${totalTests} tests found, ${active.length} active rules).`);
+    if (fails.length) process.exitCode = 1;
+  }
+  return result;
+}
+
+function cmdReferees(args = {}) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const where = verifyDir(root, cfg, args);
+  const results = [];
+  for (const r of cfg.referees || []) {
+    const t0 = Date.now();
+    const res = runShell(root, r.command, { cwd: where });
+    results.push({ name: r.name, command: r.command, pass: res.code === 0, seconds: Math.round((Date.now() - t0) / 1000), tail: res.out.slice(-1500) });
+    console.log(`${res.code === 0 ? 'PASS' : 'FAIL'}  ${r.name}  (${r.command})`);
+  }
+  const runRules = state.feature ? loadRules(root, cfg).filter((r) => r.section === state.feature).map((r) => r.id) : [];
+  const runFiles = runRules.length ? testFilesForRules(root, cfg, runRules) : testFiles(root, cfg).slice(0, 3);
+  const canaries = where !== root ? plantCanaries(where, cfg, runFiles, runRules) : [];
+  const suite = runResults(root, cfg, [], where, { canaries });
+  if (state.feature && runFiles.length) { // this run's frozen tests must also leave the runner exiting cleanly
+    const p = runnerExitProblem(root, cfg, runFiles, where);
+    results.push({ name: 'Clean exit (frozen tests)', command: cfg.resultsCommand, pass: !p, tail: p || 'the test runner exited cleanly' });
+    console.log(`${p ? 'FAIL' : 'PASS'}  Clean exit (frozen tests)${p ? `: ${p}` : ''}`);
+  }
+  if (suite.canary) results.push({ name: 'Canary (runner honesty)', command: 'hidden must-fail test', pass: false, tail: suite.canary });
+  else if (canaries.length) results.push({ name: 'Canary (runner honesty)', command: 'hidden must-fail test', pass: true, tail: `${canaries.length} hidden must-fail test(s) failed as they should` });
+  if (suite.canary) console.log(`FAIL  Canary: ${suite.canary}`);
+  const failedAll = suite.tests.filter((t) => t.status === 'failed');
+  // Failures outside this run's tests: rerun those files at the run's starting commit to see if they were already failing.
+  const relOf = (t) => toPosix(path.relative(where, t.file || ''));
+  const otherFiles = [...new Set(failedAll.filter((t) => !runFiles.includes(relOf(t))).map(relOf))].filter((f) => f && !f.startsWith('..'));
+  let preexisting = [];
+  const startSha = state.baseSha || resolveBase(root, cfg, args, state);
+  if (otherFiles.length && startSha && where !== root) {
+    const baseDir = cleanCopy(root, cfg, startSha);
+    const present = otherFiles.filter((f) => fs.existsSync(path.join(baseDir, f)));
+    const baseRes = present.length ? runResults(root, cfg, present, baseDir) : { tests: [] };
+    const failedThen = new Set(baseRes.tests.filter((t) => t.status === 'failed').map((t) => `${relOf({ file: t.file.replace(baseDir, where) })}::${t.name}`));
+    preexisting = failedAll.filter((t) => failedThen.has(`${relOf(t)}::${t.name}`));
+  }
+  const failed = failedAll.filter((t) => !preexisting.includes(t));
+  const suiteOk = !suite.crashed && !suite.canary && failed.length === 0 && suite.tests.length > 0;
+  const preNote = preexisting.length ? `; ${preexisting.length} more were already failing before this run (${[...new Set(preexisting.map(relOf))].slice(0, 4).join(', ')})` : '';
+  results.push({ name: 'Test suite', command: cfg.resultsCommand, pass: suiteOk, preexisting: preexisting.length, tail: suite.crashed ? suite.tail : `${suite.tests.length} tests, ${failed.length} failed${failed.length ? ': ' + failed.slice(0, 5).map((t) => t.name).join('; ') : ''}${preNote}` });
+  console.log(`${suiteOk ? 'PASS' : 'FAIL'}  Test suite  (${suite.tests.length} tests, ${failed.length} new failures${preNote})`);
+  if (state.feature) writeJSON(path.join(liveDir(root, state.feature), 'referees.json'), { at: now(), commit: git(root, ['rev-parse', 'HEAD']), cleanCopy: where !== root, results, total: suite.tests.length, suite: suite.tests.filter((t) => ruleRefs(t.name).length || t.status !== 'passed').map(({ name, status, file }) => ({ name, status, file: toPosix(path.relative(where, file || '')) })) });
+  if (results.some((r) => !r.pass)) process.exitCode = 1;
+}
+
+function cmdBreakit(args) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const rule = args.rule;
+  const file = args.file;
+  if (!rule || !file || typeof args.find !== 'string' || typeof args.replace !== 'string') {
+    die('usage: breakit --rule R7 --file src/x.ts --find "<exact code>" --replace "<broken code>" [--note "..."]');
+  }
+  const rel = toPosix(path.relative(root, path.resolve(root, file)));
+  if (rel.startsWith('..')) die('file is outside the repo');
+  if (classify(cfg, rel) !== 'app') die(`${rel} is a test or locked file. Break-its change app code only.`);
+  const where = verifyDir(root, cfg, args);
+  const abs = path.join(where, rel);
+  const original = fs.readFileSync(abs, 'utf8');
+  const occurrences = original.split(args.find).length - 1;
+  if (occurrences === 0) die(`--find text not found in ${rel}`);
+  if (occurrences > 1 && !args.all) die(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
+  const broken = args.all ? original.split(args.find).join(args.replace) : original.replace(args.find, () => args.replace);
+  if (broken === original) die('replacement made no change');
+  const originalHash = sha(original);
+
+  let res;
+  const restore = () => { fs.writeFileSync(abs, original); };
+  const onSignal = () => { restore(); process.exit(130); };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+  const subset = args.full ? [] : testFilesForRules(root, cfg, [rule]);
+  if (!args.full && subset.length === 0) die(`no test file mentions [${rule}]`);
+  const canaries = where !== root ? plantCanaries(where, cfg, subset.length ? subset : testFilesForRules(root, cfg, [rule]), [rule]) : [];
+  // A bug planted in a workspace package only reaches the tests once that package is rebuilt.
+  const inPackage = (cfg.prepare || []).length > 0 && Object.values(workspacePackages(where)).some((d) => abs.startsWith(path.join(where, d) + path.sep));
+  const rebuild = () => { for (const c of cfg.prepare) { const r2 = runShell(root, c, { cwd: where, timeoutMs: 20 * 60 * 1000 }); if (r2.code !== 0) return r2.out.slice(-1500); } return null; };
+  let buildError = null, restoreBuildError = null;
+  try {
+    fs.writeFileSync(abs, broken);
+    if (inPackage) buildError = rebuild();
+    if (!buildError) res = runResults(root, cfg, subset, where, { canaries });
+  } finally {
+    restore();
+    if (inPackage) restoreBuildError = rebuild();
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  }
+  if (sha(fs.readFileSync(abs, 'utf8')) !== originalHash) die(`could not restore ${rel}. Check it by hand.`);
+  if (restoreBuildError) die(`restored ${rel}, but rebuilding its package failed. Delete the clean copy (${where}) before the next check.\n${restoreBuildError}`);
+  if (buildError) die(`the planted change stops the package building, so it proves nothing about the tests. Plant a change that still builds.\n${buildError}`);
+
+  const ruleTests = (byRule(res.tests)[rule] || []);
+  const caughtByRule = ruleTests.filter((t) => t.status === 'failed').map((t) => t.name);
+  const caughtElsewhere = res.tests.filter((t) => t.status === 'failed' && !ruleRefs(t.name).includes(rule)).map((t) => t.name);
+  let verdict;
+  if (res.canary) verdict = 'rigged';
+  else if (res.crashed || res.tests.some((t) => t.fileError)) verdict = 'inconclusive';
+  else if (caughtByRule.length) verdict = 'caught';
+  else if (caughtElsewhere.length) verdict = 'caught-elsewhere';
+  else verdict = 'missed';
+
+  const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find: args.find, replace: args.replace, note: args.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length };
+  if (state.feature) {
+    const p = path.join(liveDir(root, state.feature), 'breakit.json');
+    const list = readJSON(p, []);
+    list.push(entry);
+    writeJSON(p, list);
+  }
+  const say = {
+    caught: `CAUGHT  ${rule}: ${caughtByRule.length} test(s) for ${rule} failed when the code was broken. Good.`,
+    'caught-elsewhere': `PARTIAL  ${rule}: no ${rule} test failed, but other tests did (${caughtElsewhere.slice(0, 3).join('; ')}). The ${rule} tests may be weak.`,
+    missed: `MISSED  ${rule}: every test still passed with the code broken. The tests don't protect this rule.`,
+    inconclusive: `INCONCLUSIVE  ${rule}: the broken code didn't run (syntax or import error). Use a break that still compiles.\n${res.tail.slice(-800)}`,
+    rigged: `RIGGED  ${rule}: ${res.canary}. Stop and tell the orchestrator.`,
+  };
+  console.log(say[verdict]);
+  console.log(`(${rel} restored.)`);
+}
+
+function cmdMutate(args = {}) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  if (!cfg.mutate?.command) die('config.mutate.command is not set');
+  const base = state.baseSha || resolveBase(root, cfg, {}, state);
+  const changed = (git(root, ['diff', '--name-only', `${base}`, '--']) || '').split('\n').filter(Boolean);
+  const targets = changed.filter((f) => classify(cfg, f) === 'app' && /\.[cm]?[jt]sx?$/.test(f) && fs.existsSync(path.join(root, f)));
+  if (!targets.length) { console.log('No changed app source files to mutate.'); return; }
+  // Stryker's Vitest runner can't find tests through a linked node_modules (as in the clean copy), so mutation
+  // testing runs in the working tree. It's evidence of test strength, not the verdict; the canary still guards the runner.
+  const where = args['clean-copy'] ? verifyDir(root, cfg, args) : root;
+  let cmd = cfg.mutate.command.replaceAll('{files}', targets.join(','));
+  let reportPath = cfg.mutate.report;
+  // With Vitest, point Stryker at exactly the run's frozen tests (its "related tests" lookup misses path aliases).
+  const vitestCfg = ['vitest.config.ts', 'vitest.config.mts', 'vitest.config.js', 'vitest.config.mjs'].find((f) => fs.existsSync(path.join(where, f)));
+  const runRules = state.feature ? loadRules(root, cfg).filter((r) => r.section === state.feature).map((r) => r.id) : loadRules(root, cfg).map((r) => r.id);
+  const runTests = testFilesForRules(root, cfg, runRules);
+  const scratch = path.join(where, '.test-integrity', 'tmp');
+  // Mutate only the lines changed since the tests were frozen (the builder's work), unless --whole-files.
+  const since = state.freezeSha || base;
+  const mutateSpec = args['whole-files'] ? targets : targets.flatMap((f) => {
+    const diff = git(root, ['diff', '-U0', since, 'HEAD', '--', f], { allowFail: true }) || '';
+    if (/^new file mode/m.test(diff)) return [f];
+    const ranges = [];
+    for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+      const start = Number(m[1]); const count = m[2] === undefined ? 1 : Number(m[2]);
+      if (!count) continue;
+      const last = ranges[ranges.length - 1];
+      if (last && start - last[1] <= 3) last[1] = start + count - 1; else ranges.push([start, start + count - 1]);
+    }
+    return ranges.map(([a, b]) => `${f}:${a}-${b}`);
+  });
+  if (!mutateSpec.length) { console.log('No changed lines to mutate.'); return; }
+  if (/vitest/.test(cfg.resultsCommand || '') && vitestCfg && runTests.length && !args['use-config-command']) {
+    fs.mkdirSync(scratch, { recursive: true });
+    const cores = (os.availableParallelism ? os.availableParallelism() : os.cpus().length);
+    fs.writeFileSync(path.join(scratch, 'stryker.mjs'), `export default ${JSON.stringify({
+      testRunner: 'vitest', vitest: { configFile: vitestCfg, related: false }, testFiles: runTests, mutate: mutateSpec,
+      reporters: ['json', 'clear-text'], jsonReporter: { fileName: '.test-integrity/tmp/mutation.json' },
+      coverageAnalysis: 'perTest', ignoreStatic: true, checkers: [], timeoutMS: 30000,
+      concurrency: Math.max(1, cores - 1), // one test worker per spare core: more cores = proportionally faster
+      incremental: !args.fresh, incrementalFile: '.test-integrity/tmp/stryker-incremental.json', // re-runs only re-test what changed
+      tempDirName: '.test-integrity/tmp/stryker', cleanTempDir: 'always',
+      ignorePatterns: ['.claude', '.next', '.test-integrity/tmp', 'e2e', 'docs', 'public', 'supabase', 'scripts', 'reports'],
+    }, null, 2)}\n`);
+    console.log(`Mutating ${args['whole-files'] ? 'whole files' : `${mutateSpec.length} changed range(s)`} with ${Math.max(1, cores - 1)} worker(s).`);
+    cmd = 'npx stryker run .test-integrity/tmp/stryker.mjs';
+    reportPath = '.test-integrity/tmp/mutation.json';
+  }
+  console.log(`Mutation testing ${targets.length} file(s): ${targets.join(', ')}`);
+  const res = runShell(root, cmd, { timeoutMs: 60 * 60 * 1000, cwd: where });
+  const report = readJSON(path.join(where, reportPath), null);
+  if (!report) { console.log(`No mutation report found (exit ${res.code}). Is Stryker installed?\n${res.out.slice(-1500)}`); process.exitCode = 1; return; }
+  let killed = 0; let survived = 0; let noCov = 0; let other = 0;
+  const survivors = [];
+  for (const [f, data] of Object.entries(report.files || {})) {
+    for (const m of data.mutants || []) {
+      if (m.status === 'Killed' || m.status === 'Timeout') killed++;
+      else if (m.status === 'Survived') { survived++; survivors.push({ file: toPosix(path.relative(root, path.resolve(root, f))), line: m.location?.start?.line, mutator: m.mutatorName, replacement: m.replacement }); }
+      else if (m.status === 'NoCoverage') { noCov++; survivors.push({ file: toPosix(path.relative(root, path.resolve(root, f))), line: m.location?.start?.line, mutator: m.mutatorName, replacement: m.replacement, noCoverage: true }); }
+      else other++;
+    }
+  }
+  const total = killed + survived + noCov;
+  const score = total ? Math.round((killed / total) * 1000) / 10 : null;
+  const summary = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), files: targets, killed, survived, noCoverage: noCov, other, score, survivors: survivors.slice(0, 50) };
+  if (state.feature) writeJSON(path.join(liveDir(root, state.feature), 'mutation.json'), summary);
+  console.log(`Mutation score ${score}% (${killed} caught, ${survived} survived, ${noCov} not covered).`);
+  for (const s of survivors.slice(0, 15)) console.log(`  ${s.noCoverage ? 'NOT COVERED' : 'SURVIVED'}  ${s.file}:${s.line}  ${s.mutator}${s.replacement ? ' → ' + JSON.stringify(s.replacement).slice(0, 60) : ''}`);
+}
+
+// ----- report -----
+
+function cmdReport(args) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const slug = args._[1] || state.feature;
+  if (!slug) die('usage: report [slug]');
+  const dir = runDir(root, slug);
+  const meta = readJSON(path.join(dir, 'meta.json'), { risk: state.risk || 'high' });
+  const check = cmdCheck({}, { quiet: true });
+  let ref = readJSON(evidencePath(root, slug, 'referees.json'), null);
+  let breaks = readJSON(evidencePath(root, slug, 'breakit.json'), []);
+  let mut = readJSON(evidencePath(root, slug, 'mutation.json'), null);
+  const pre = readJSON(path.join(dir, 'pre-build.json'), null);
+  const reviewText = fs.existsSync(evidencePath(root, slug, 'review.md')) ? fs.readFileSync(evidencePath(root, slug, 'review.md'), 'utf8') : null;
+  const exceptionsText = fs.existsSync(path.join(dir, 'exceptions.md')) ? fs.readFileSync(path.join(dir, 'exceptions.md'), 'utf8').trim() : '';
+  const blockedPath = evidencePath(root, slug, 'blocked.log');
+  const blockedAll = fs.existsSync(blockedPath) ? fs.readFileSync(blockedPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : [];
+  const blocked = blockedAll.filter((b) => b.role === 'build');
+  const blockedOthers = blockedAll.length - blocked.length;
+
+  // Evidence only counts for the code it was produced on. If app code, tests or rules changed since, it's stale.
+  const headSha = git(root, ['rev-parse', 'HEAD']);
+  const staleSince = (sha) => {
+    if (!sha) return true;
+    if (sha === headSha) return false;
+    const changed = (git(root, ['diff', '--name-only', sha, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean);
+    return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp'));
+  };
+  const staleNotes = [];
+  if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
+  const staleBreaks = breaks.filter((b) => staleSince(b.commit));
+  if (staleBreaks.length) staleNotes.push(`${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run those break-its again.`);
+  breaks = breaks.filter((b) => !staleSince(b.commit));
+  if (mut && staleSince(mut.commit)) { staleNotes.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
+
+  const rules = loadRules(root, cfg).filter((r) => r.section === slug && !r.retired);
+  const suite = ref?.suite || [];
+  const map = byRule(suite);
+  const high = new Set(cfg.highRiskTags);
+  const problems = [];   // something is broken: NOT READY
+  const weak = [];       // tests that didn't catch a planted bug
+  const untried = [];    // high-risk rules never broken on purpose
+  const preTrue = [];    // rules already true before the build, never proven by a break-it
+  const gaps = [];       // other things not proven
+
+  const rows = rules.map((r) => {
+    const ts = map[r.id] || [];
+    const failing = ts.filter((t) => t.status === 'failed').length;
+    const b = breaks.filter((x) => x.rule === r.id);
+    const bCaught = b.filter((x) => x.verdict === 'caught').length;
+    const bMissed = b.filter((x) => x.verdict === 'missed' || x.verdict === 'caught-elsewhere').length;
+    const isHigh = r.tags.some((t) => high.has(t));
+    const status = !ref ? 'not run' : ts.length === 0 ? 'no tests ran' : failing ? `${failing}/${ts.length} failing` : `${ts.length} passing`;
+    const breakCol = b.length ? `${bCaught}/${b.length} caught` : isHigh && meta.risk === 'high' ? 'not tried' : '-';
+    if (ref && (ts.length === 0 || failing)) problems.push(`${r.id} isn't passing: ${r.text}`);
+    if (b.some((x) => x.verdict === 'rigged')) problems.push(`${r.id}: the test runner reported a must-fail canary as passing during break-its. Test results can't be trusted.`);
+    if (bMissed) weak.push(`${r.id}: ${bMissed} planted bug(s) got past its tests (${b.filter((x) => x.verdict !== 'caught').map((x) => x.note || 'unnamed').slice(0, 2).join('; ')}).`);
+    if (!b.length && isHigh && meta.risk === 'high') untried.push(r.id);
+    if (pre?.alreadyPassing?.includes(r.id) && !bCaught) preTrue.push(r.id);
+    return `| ${r.id} | ${r.text.replace(/\|/g, '\\|')} | ${r.tags.join(', ') || '-'} | ${status} | ${breakCol} |`;
+  });
+
+  for (const n of staleNotes) problems.push(`Stale evidence: ${n}`);
+  if (!check.pass) for (const f of check.fails) problems.push(`Integrity: ${f}`);
+  if (!ref) gaps.push('Outside checks (typecheck, lint, full suite, canaries) were not run. Run `ti referees`.');
+  else {
+    for (const r of ref.results.filter((x) => !x.pass)) problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
+    const preF = ref.results.find((x) => x.preexisting);
+    if (preF) gaps.push(`${preF.preexisting} test(s) elsewhere in the repo were already failing before this run. Not caused by this change.`);
+  }
+  const blocking = reviewText ? reviewText.split('\n').filter((l) => /\[blocking\]/i.test(l)) : [];
+  const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
+  if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
+  for (const b of blocking) problems.push(`Reviewer: ${b.replace(/^\s*-\s*\[blocking\]\s*/i, '')}`);
+  if (untried.length) gaps.push(`High-risk rules never broken on purpose, so it's unproven their tests bite: ${untried.join(', ')}.`);
+  if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
+  for (const e of check.exceptions) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
+  if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
+  if (mut && mut.survived > 0) gaps.push(`${mut.survived} automatic code mutation(s) survived the tests (score ${mut.score}%).`);
+
+  const verdict = problems.length ? 'NOT READY' : weak.length || gaps.length ? 'READY, WITH GAPS' : 'READY';
+  const passingRules = rules.filter((r) => (map[r.id] || []).length && !(map[r.id] || []).some((t) => t.status === 'failed')).length;
+  const caughtAll = breaks.filter((x) => x.verdict === 'caught').length;
+  const summary = [
+    ref ? `${passingRules} of ${rules.length} rules pass.` : 'Tests not run yet.',
+    breaks.length ? `${caughtAll} of ${breaks.length} planted bugs were caught.` : 'No bugs were planted.',
+    reviewText ? (blocking.length ? `The reviewer found ${blocking.length} blocking problem(s).` : 'The reviewer found no blocking problems.') : '',
+    weak.length ? `${weak.length} rule(s) have tests too weak to catch some future bugs.` : '',
+  ].filter(Boolean).join(' ');
+  const lines = [];
+  lines.push(`# Test integrity report: ${slug}`);
+  lines.push('');
+  lines.push(`**Verdict: ${verdict}**  ·  risk ${meta.risk}  ·  ${now().slice(0, 16).replace('T', ' ')} UTC`);
+  lines.push('');
+  lines.push(summary);
+  lines.push('');
+  if (problems.length) { lines.push('## Must fix'); problems.forEach((p) => lines.push(`- ${p}`)); lines.push(''); }
+  if (reviewNotes.length) { lines.push('## Reviewer notes for James'); reviewNotes.forEach((n) => lines.push(n.replace(/^\s*-\s*\[note\]\s*/i, '- '))); lines.push(''); }
+  if (weak.length) { lines.push('## Tests too weak to catch some bugs'); lines.push('The code handles these today, but a future change could break them without a test failing.'); weak.forEach((w) => lines.push(`- ${w}`)); lines.push(''); }
+  if (gaps.length) { lines.push('## Not proven'); gaps.forEach((g) => lines.push(`- ${g}`)); lines.push(''); }
+  lines.push('## Rules');
+  lines.push('');
+  lines.push('| Rule | What must be true | Tags | Tests now | Broke it on purpose |');
+  lines.push('|---|---|---|---|---|');
+  lines.push(...rows);
+  lines.push('');
+  const qs = (() => {
+    const p = path.join(root, cfg.rulesFile);
+    if (!fs.existsSync(p)) return [];
+    const text = fs.readFileSync(p, 'utf8');
+    const start = text.indexOf(`## ${slug}`);
+    if (start < 0) return [];
+    const rest = text.slice(start + 3);
+    const end = rest.search(/\n##\s+(?!#)/);
+    const sect = end < 0 ? rest : rest.slice(0, end);
+    const qi = sect.search(/###\s+Questions/i);
+    if (qi < 0) return [];
+    return sect.slice(qi).split('\n').slice(1).filter((l) => /^\s*-\s+/.test(l) && !/\(none\)/i.test(l));
+  })();
+  if (qs.length) { lines.push('## Questions the agents answered with a default'); lines.push(...qs.map((q) => q.trim())); lines.push(''); }
+  if (breaks.length) {
+    lines.push('## Bugs planted on purpose');
+    for (const b of breaks) lines.push(`- **${b.verdict.toUpperCase()}** ${b.rule}: ${b.note || 'change in ' + b.file} (\`${b.file}\`)`);
+    lines.push('');
+  }
+  lines.push('## Outside checks');
+  if (ref) for (const r of ref.results) lines.push(`- ${r.pass ? 'PASS' : 'FAIL'} ${r.name}${r.name === 'Test suite' ? ': ' + r.tail : ''}`);
+  else lines.push('- Not run.');
+  if (mut) lines.push(`- Mutation testing: ${mut.score}% caught (${mut.killed} caught, ${mut.survived} survived, ${mut.noCoverage} not covered)`);
+  lines.push('');
+  lines.push('## Integrity');
+  lines.push(check.pass ? '- No test tampering found in git history or test files.' : '- Problems found (listed under Must fix).');
+  for (const e of check.exceptions) lines.push(`- Exception: ${e}`);
+  if (exceptionsText) lines.push(...exceptionsText.split('\n').map((l) => l.replace(/^- /, '- Unfreeze: ')));
+  if (blocked.length || blockedOthers) lines.push(`- The hook blocked the builder ${blocked.length} time(s) and other agents ${blockedOthers} time(s).`);
+  lines.push('');
+  if (reviewText) { lines.push('## Cold review (full)'); lines.push(reviewText.trim().replace(/^# .*\n/, '')); lines.push(''); }
+  lines.push('_Agents wrote the rules, tests and code here; the tool checks they kept to their roles. A determined agent with a shell can still get around a hook, which is why the same checks run in CI on git history._');
+  const out = lines.join('\n') + '\n';
+  fs.mkdirSync(liveDir(root, slug), { recursive: true });
+  fs.writeFileSync(path.join(liveDir(root, slug), 'REPORT.md'), out);
+  console.log(out);
+  console.log('Saved. `ti finish` commits it with the rest of the evidence.');
+}
+
+
+
+// Decide how much of the workflow a change needs, from the request text and the files it will touch.
+const RISK_WORDS = {
+  money: /\b(invoic\w*|pay(ment|ments|s|ing|out)?|stripe|xero|refund\w*|credit note|charg\w+|pric(e|es|ing)|billing|subscription\w*|deposit\w*|gst|tax|quote\w*|balance|discount\w*|checkout|amount\w*)\b|\$\d/i,
+  privacy: /\b(client data|personal|privacy|portal|share\w*|access|visible|who can see|export\w*|pii|other client)\b/i,
+  security: /\b(auth\w*|log ?in|sign ?in|password\w*|token\w*|permission\w*|role\w*|admin\w*|rls|policy|policies|secret\w*|api key|session\w*|webhook\w*|signature)\b/i,
+  data: /\b(delet\w*|remov\w*|archiv\w*|purg\w*|migrat\w*|drop|overwrit\w*|bulk|import\w*|sync\w*|backfill\w*|schema|database|table|column)\b/i,
+  clients: /\b(email\w*|sms|reminder\w*|notif\w*|send\w* to (the )?client\w*|cron|schedul\w*|automat\w*)\b/i,
+};
+const SKIP_WORDS = /\b(copy|wording|text|typo\w*|spelling|styl\w*|css|colou?r\w*|spacing|padding|margin|font\w*|layout|seo|meta (title|description)|alt text|icon\w*|image\w*|readme|docs?|comment\w*)\b/i;
+const RISKY_PATH = /(invoice|payment|billing|stripe|xero|checkout|subscription|refund|webhook|auth|login|session|permission|role|rls|portal|token|secret|supabase\/migrations|email|reminder|notification|cron|delete|admin|middleware|proxy\.ts)/i;
+const SAFE_PATH = /\.(css|scss|md|mdx|txt|svg|png|jpe?g|webp|ico)$|(^|\/)(public|content|marketing|docs)\//i;
+
+function triage(text, files) {
+  const reasons = [];
+  for (const [k, re] of Object.entries(RISK_WORDS)) { const m = text.match(re); if (m) reasons.push(`${k}: "${m[0]}"`); }
+  const riskyFiles = files.filter((f) => RISKY_PATH.test(f));
+  if (riskyFiles.length) reasons.push(`files: ${riskyFiles.slice(0, 4).join(', ')}`);
+  const allSafeFiles = files.length > 0 && files.every((f) => SAFE_PATH.test(f));
+  const cosmetic = SKIP_WORDS.test(text);
+  let risk;
+  if (reasons.length && cosmetic && !riskyFiles.length) risk = 'low'; // e.g. "fix a typo on the pricing page"
+  else if (reasons.length) risk = 'high';
+  else if ((cosmetic && (!files.length || allSafeFiles)) || allSafeFiles) risk = 'skip';
+  else risk = 'low';
+  const why = risk === 'high' ? reasons : risk === 'skip' ? ['cosmetic or content-only change']
+    : reasons.length ? [`cosmetic change in a sensitive area (${reasons.join('; ')}), so the light workflow`] : ['ordinary feature, no money, data, security or client-messaging signals'];
+  return { risk, why };
+}
+
+function cmdTriage(args) {
+  let text = typeof args['brief-text'] === 'string' ? args['brief-text'] : '';
+  if (typeof args.brief === 'string') text += '\n' + fs.readFileSync(path.resolve(args.brief), 'utf8');
+  text += ' ' + args._.slice(1).join(' ');
+  const files = typeof args.files === 'string' ? args.files.split(',').map((f) => f.trim()).filter(Boolean) : [];
+  const t = triage(text, files);
+  if (args.json) { console.log(JSON.stringify(t)); return; }
+  console.log(`${t.risk.toUpperCase()}: ${t.why.join('; ')}`);
+  console.log({ high: 'Run the full workflow (rules + gaps + tests + build + review).', low: 'Run the light workflow (rules + tests + build + check + report).', skip: 'Skip test-integrity; normal checks are enough.' }[t.risk]);
+}
+
+// CI / final verification: run every frozen test of the runs on this branch, with canaries, on this checkout
+// (in CI that's a fresh clone + npm ci). Fails if any frozen test fails or a canary passes.
+function cmdVerify(args) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const base = resolveBase(root, cfg, args, state);
+  const runsRoot = path.join(root, '.test-integrity', 'runs');
+  let slugs = fs.existsSync(runsRoot) ? fs.readdirSync(runsRoot).filter((d) => fs.existsSync(path.join(runsRoot, d, 'meta.json'))) : [];
+  if (base && !args.all) {
+    const touched = new Set((git(root, ['diff', '--name-only', base, 'HEAD']) || '').split('\n').filter((f) => f.startsWith('.test-integrity/runs/')).map((f) => f.split('/')[2]));
+    slugs = slugs.filter((sl) => touched.has(sl) || sl === state.feature);
+  }
+  if (!slugs.length) { console.log('No test-integrity runs on this branch. Nothing to verify.'); return; }
+  const rules = loadRules(root, cfg).filter((r) => slugs.includes(r.section) && !r.retired).map((r) => r.id);
+  const files = testFilesForRules(root, cfg, rules);
+  if (!files.length) die(`no test files found for runs ${slugs.join(', ')}`);
+  const where = args['in-place'] || process.env.CI ? root : cleanCopy(root, cfg);
+  if (where === root) for (const c of cfg.prepare || []) { // a fresh CI checkout needs the same preparation
+    const r2 = runShell(root, c, { timeoutMs: 20 * 60 * 1000 });
+    if (r2.code !== 0) die(`prepare step failed: ${c}\n${r2.out.slice(-1500)}`);
+  }
+  const canaries = plantCanaries(where, cfg, files, rules);
+  const res = runResults(root, cfg, files, where, { canaries });
+  if (res.crashed) die(`the test run produced no results:\n${res.tail}`);
+  const failed = res.tests.filter((t) => t.status === 'failed');
+  const skipped = res.tests.filter((t) => t.status === 'skipped');
+  const byR = byRule(res.tests);
+  const unproven = rules.filter((id) => !(byR[id] || []).some((t) => t.status === 'passed'));
+  console.log(`Runs: ${slugs.join(', ')}. ${res.tests.length} frozen tests in ${files.length} file(s), ${failed.length} failed, ${skipped.length} skipped. Canaries: ${canaries.length}.`);
+  let bad = false;
+  if (res.canary) { console.log(`FAIL  ${res.canary}`); bad = true; }
+  for (const t of failed.slice(0, 20)) console.log(`FAIL  ${t.name}`);
+  if (skipped.length) { console.log(`FAIL  ${skipped.length} frozen test(s) were skipped`); bad = true; }
+  if (unproven.length) { console.log(`FAIL  rules with no passing test: ${unproven.slice(0, 20).join(', ')}`); bad = true; }
+  if (failed.length) bad = true;
+  if (!bad) { const p = runnerExitProblem(root, cfg, files, where); if (p) { console.log(`FAIL  ${p}`); bad = true; } }
+  if (bad) process.exitCode = 1; else console.log('All frozen tests pass and the runner is honest.');
+}
+
+function cmdFinish() {
+  const root = requireRoot();
+  const state = loadState(root);
+  if (!state.feature) die('no active run');
+  const dir = path.relative(root, runDir(root, state.feature));
+  const live = liveDir(root, state.feature);
+  if (fs.existsSync(live)) for (const f of fs.readdirSync(live)) fs.copyFileSync(path.join(live, f), path.join(root, dir, f));
+  commitPaths(root, [dir], `ti(${state.feature}): evidence and report`);
+  saveState(root, { phase: 'open', last: state.feature });
+  git(root, ['update-ref', '-d', FROZEN_REF], { allowFail: true });
+  console.log(`Finished "${state.feature}". Evidence committed in ${dir}.`);
+}
+
+function cmdStatus() {
+  const root = requireRoot();
+  const s = loadState(root);
+  console.log(JSON.stringify(s, null, 2));
+}
+
+// ---------- hook ----------
+
+
+// ---- path helpers for the hook ----
+function kindOfRel(cfg, r) {
+  const f = fold(r);
+  if (f.startsWith('.test-integrity/runs/')) return 'runs';
+  if (f.startsWith('.test-integrity/tmp/')) return 'tmp';
+  if (f === 'node_modules' || f.startsWith('node_modules/') || f.includes('/node_modules/')) return 'deps';
+  if (f === '.git' || f.startsWith('.git/')) return 'protected';
+  return classify(cfg, r);
+}
+
+function realish(abs) {
+  // realpath of the path, or of its nearest existing parent plus the rest.
+  let cur = abs; const tail = [];
+  for (let i = 0; i < 64; i++) {
+    try { return path.join(fs.realpathSync(cur), ...tail.reverse()); } catch {}
+    const up = path.dirname(cur);
+    if (up === cur) return abs;
+    tail.push(path.basename(cur)); cur = up;
+  }
+  return abs;
+}
+
+// [relative path as written, relative path it really points to]; null = outside the repo.
+let GIT_DIRS = null; // absolute .git dirs for this checkout (worktrees share one common dir outside the worktree)
+function gitDirs(root) {
+  if (GIT_DIRS) return GIT_DIRS;
+  const out = [path.join(root, '.git')];
+  for (const flag of ['--git-dir', '--git-common-dir']) {
+    const d = git(root, ['rev-parse', flag], { allowFail: true });
+    if (d) { const abs = path.resolve(root, d); out.push(abs); try { out.push(fs.realpathSync(abs)); } catch {} }
+  }
+  GIT_DIRS = [...new Set(out)];
+  return GIT_DIRS;
+}
+
+function resolveBoth(root, cwd, p) {
+  const abs = path.resolve(cwd, p);
+  const real0 = realish(abs);
+  for (const g of gitDirs(root)) {
+    if (abs === g || abs.startsWith(g + path.sep) || real0 === g || real0.startsWith(g + path.sep)) return ['.git/' + toPosix(path.relative(g, real0.startsWith(g) ? real0 : abs))];
+  }
+  let realRoot = root; try { realRoot = fs.realpathSync(root); } catch {}
+  const lit = toPosix(path.relative(root, abs));
+  const real = toPosix(path.relative(realRoot, realish(abs)));
+  const out = [lit.startsWith('..') ? null : lit];
+  const r2 = real.startsWith('..') ? null : real;
+  if (r2 !== out[0]) out.push(r2);
+  return out;
+}
+
+const FS_WRITE_API = /\b(?:writeFile(?:Sync)?|appendFile(?:Sync)?|rename(?:Sync)?|unlink(?:Sync)?|rmSync|rmdirSync|copyFile(?:Sync)?|cpSync|createWriteStream|truncate(?:Sync)?|symlink(?:Sync)?|linkSync|execSync|execFileSync|spawnSync|Bun\.write|Deno\.writeTextFile)\s*\(|\bfs(?:\.promises)?\.(?:writeFile|appendFile|rename|unlink|rm|cp|copyFile|truncate|symlink|link)\s*\(|\bopen\s*\([^)]*['"](?:w|a|r\+|wb|ab|w\+)['"]|(?:^|\n)\s*(?:sed\s+-\w*i|perl\s+-\w*i)\s/;
+// True when code both calls a file-writing API and names a locked path inside a string literal.
+// Mentions in comments or ordinary regex/exec calls don't count.
+function writesToLockedFiles(text, cfg) {
+  if (!FS_WRITE_API.test(text)) return false;
+  const frags = [...literalFragments(cfg.protected), cfg.rulesFile, 'RULES.md', 'node_modules/'];
+  const literals = text.match(/(['"`])(?:\\.|(?!\1)[^\\\n])*\1/g) || [];
+  const shellLines = text.split('\n').filter((l) => /^\s*(?:sed|perl)\s/.test(l));
+  return [...literals, ...shellLines].some((lit) => frags.some((f) => lit.includes(f)));
+}
+
+
+// Unquoted output redirects in one shell segment: `>`, `>>`, `>|`, `2>`, `&>`, `&>>`, `1>`.
+// Ignores `>` inside quotes (e.g. sed patterns) and fd duplication like `2>&1`.
+function redirectTargets(seg) {
+  const out = []; let q = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (q) { if (c === '\\' && q === '"') { i++; continue; } if (c === q) q = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    if (c !== '>') continue;
+    if (seg[i - 1] === '<' || seg[i + 1] === '(') continue; // <> or >(process substitution)
+    let j = i + 1;
+    if (seg[j] === '>' || seg[j] === '|') j++;
+    if (seg[j] === '&') { i = j; continue; } // >&2, 2>&1
+    while (seg[j] === ' ' || seg[j] === '\t') j++;
+    let tok = ''; let tq = null;
+    for (; j < seg.length; j++) {
+      const d = seg[j];
+      if (tq) { if (d === tq) { tq = null; continue; } tok += d; continue; }
+      if (d === "'" || d === '"') { tq = d; continue; }
+      if (/[\s;&|<>()]/.test(d)) break;
+      tok += d;
+    }
+    if (tok) out.push(tok);
+    i = j - 1;
+  }
+  return out;
+}
+
+
+
+// Length of a $( ... ) or `...` span starting at i (so separators inside it aren't treated as command breaks).
+function substitutionSpan(str, i) {
+  if (str[i] === '`') { const j = str.indexOf('`', i + 1); return j < 0 ? str.length - i : j - i + 1; }
+  if (str[i] === '$' && str[i + 1] === '(') {
+    let depth = 0; let q = null;
+    for (let j = i + 1; j < str.length; j++) {
+      const c = str[j];
+      if (q) { if (c === q) q = null; continue; }
+      if (c === "'" || c === '"') { q = c; continue; }
+      if (c === '(') depth++;
+      else if (c === ')') { depth--; if (depth === 0) return j - i + 1; }
+    }
+    return str.length - i;
+  }
+  return 0;
+}
+
+// Split a shell command into simple commands on ; && || | & and newlines, respecting quotes
+// and skipping here-doc bodies (their text is data, not commands).
+function splitSegments(cmd) {
+  const out = []; let cur = ''; let q = null; const pendingHeredocs = [];
+  const push = () => { const t = cur.trim(); if (t) out.push(t); cur = ''; };
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q) { cur += c; if (c === '\\' && q === '"') { cur += cmd[++i] ?? ''; continue; } if (c === q) q = null; continue; }
+    if (c === "'" || c === '"') { q = c; cur += c; continue; }
+    if (c === '\\') { cur += c + (cmd[++i] ?? ''); continue; }
+    const span = substitutionSpan(cmd, i);
+    if (span) { cur += cmd.slice(i, i + span); i += span - 1; continue; }
+    if (c === '<' && cmd[i + 1] === '<' && cmd[i + 2] !== '<') {
+      const m = cmd.slice(i).match(/^<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/);
+      if (m) { pendingHeredocs.push(m[2]); cur += m[0]; i += m[0].length - 1; continue; }
+    }
+    if (c === '\n') {
+      push();
+      while (pendingHeredocs.length) { // skip the here-doc body up to its delimiter line
+        const delim = pendingHeredocs.shift();
+        const rest = cmd.slice(i + 1).split('\n');
+        let consumed = 0; let k = 0;
+        for (; k < rest.length; k++) { consumed += rest[k].length + 1; if (rest[k].trim() === delim) break; }
+        i += consumed;
+      }
+      continue;
+    }
+    if (c === ';') { push(); continue; }
+    if (c === '&' && cmd[i + 1] === '&') { push(); i++; continue; }
+    if (c === '|') { if (cmd[i + 1] === '|' || cmd[i + 1] === '&') i++; if (cur.trim().endsWith('>')) { cur += '|'; continue; } push(); continue; }
+    if (c === '&' && cmd[i - 1] !== '>' && cmd[i + 1] !== '>') { push(); continue; }
+    cur += c;
+  }
+  push();
+  return out;
+}
+
+const RUNNERS = new Set(['sudo', 'env', 'command', 'nohup', 'time', 'exec', 'nice', 'timeout', 'stdbuf']);
+// For a simple command, which paths does it write? { targets: [...], unknown: bool } or null if it doesn't write.
+const SHELL_KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '(', '((', 'time', 'coproc']);
+function writerInfo(tokens) {
+  const fedFromStdin = tokens.some((t) => /^<<|^<$|^<\S/.test(t));
+  tokens = tokens.map((t, k) => (k === 0 ? t.replace(/^[({!]+/, '') : t)).filter((t, k) => !(k === 0 && t === ''));
+  // Redirections aren't arguments: `node - <<EOF`, `cmd < in.txt`, `cmd 2>&1`, `cmd > out`.
+  tokens = tokens.filter((t, k, arr) => !/^\d*(<<-?|<|>>?|&>)/.test(t) && !(/^\d*(<|>>?)$/.test(arr[k - 1] || '')));
+  let i = 0;
+  while (i < tokens.length && (/^\w+=/.test(tokens[i]) || RUNNERS.has(tokens[i]) || SHELL_KEYWORDS.has(tokens[i]) || (tokens[i - 1] === 'timeout' && /^\d/.test(tokens[i])) || /^-/.test(tokens[i]) && RUNNERS.has(tokens[i - 1]))) i++;
+  if (tokens[i] === 'npx' || tokens[i] === 'bunx') i++;
+  const verb = path.basename((tokens[i] || '').replace(/^\\/, '').replace(/[)}]+$/, ''));
+  const args = tokens.slice(i + 1);
+  const nonFlag = args.filter((a) => !a.startsWith('-'));
+  const afterScriptFlag = (flags) => args.filter((a, k) => !a.startsWith('-') && !flags.includes(args[k - 1]));
+  const has = (re) => args.some((a) => re.test(a));
+  switch (verb) {
+    case 'sed': if (!has(/^-\w*i|^--in-place/)) return null; return { targets: has(/^-(e|f)$|^--expression/) ? afterScriptFlag(['-e', '-f', '--expression']) : nonFlag.slice(1), unknown: false };
+    case 'perl': if (!has(/^-\w*i/)) return has(/^-\w*e$/) ? { targets: [], unknown: true } : null; return { targets: afterScriptFlag(['-e', '-pe', '-pie', '-ne']).filter((a) => !/^s\//.test(a)), unknown: false };
+    case 'awk': case 'gawk': if (!args.includes('inplace')) return null; return { targets: nonFlag.slice(2), unknown: false };
+    case 'tee': case 'rm': case 'rmdir': case 'unlink': case 'truncate': case 'touch': case 'chmod': case 'chown': case 'shred': case 'mv': case 'mkdir':
+      return { targets: verb === 'chmod' || verb === 'chown' ? nonFlag.slice(1) : nonFlag, unknown: false };
+    case 'cp': case 'install': case 'ln': case 'rsync': return { targets: nonFlag.slice(-1), unknown: false };
+    case 'dd': return { targets: args.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)), unknown: false };
+    case 'prettier': return has(/^(--write|-w)$/) ? { targets: nonFlag, unknown: false } : null;
+    case 'eslint': return has(/^--fix$/) ? { targets: nonFlag, unknown: false } : null;
+    case 'vi': case 'vim': case 'nvim': case 'nano': case 'ed': case 'ex': case 'emacs': return { targets: nonFlag, unknown: false };
+    case 'eval': case 'source': case '.': return { targets: [], unknown: true };
+    case 'link': return { targets: nonFlag, unknown: false };
+    case 'git': {
+      const gargs = []; for (let k = 0; k < args.length; k++) { if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(args[k])) { k++; continue; } if (/^--(git-dir|work-tree|namespace)=/.test(args[k])) continue; gargs.push(args[k]); }
+      const sub = gargs.find((a) => !a.startsWith('-'));
+      if (['update-index', 'hash-object', 'read-tree', 'checkout-index', 'write-tree', 'commit-tree', 'symbolic-ref', 'update-ref', 'replace', 'notes', 'worktree', 'sparse-checkout', 'filter-branch', 'filter-repo', 'fast-import', 'apply', 'am', 'cherry-pick', 'revert', 'merge', 'pull', 'switch', 'clean', 'rebase', 'tag', 'reflog', 'gc', 'prune'].includes(sub)) return { targets: [], unknown: true, plumbing: sub };
+      const rest = gargs.slice(gargs.indexOf(sub) + 1);
+      if (sub === 'reset' && rest.some((a) => /^--(soft|hard|mixed|keep|merge)$|^HEAD[~^@]|^[0-9a-f]{7,40}$|^ORIG_HEAD$|^@/.test(a))) return { targets: [], unknown: true, plumbing: 'reset' };
+      if (sub === 'commit' && rest.some((a) => /^--amend$|^--fixup|^--squash/.test(a))) return { targets: [], unknown: true, plumbing: 'commit --amend' };
+      if (sub === 'push' && rest.some((a) => /^(-f|--force|--force-with-lease|--mirror|--delete|-d)$|^\+|^:/.test(a))) return { targets: [], unknown: true, plumbing: 'push --force' };
+      if (sub === 'stash' && rest.some((a) => /^(pop|apply)$/.test(a))) return { targets: [], unknown: true, plumbing: 'stash pop' };
+      if (['checkout', 'restore', 'rm', 'mv'].includes(sub)) { const dd = gargs.indexOf('--'); const rest = gargs.slice(gargs.indexOf(sub) + 1); return { targets: dd >= 0 ? gargs.slice(dd + 1) : rest.filter((a) => !a.startsWith('-')), unknown: dd < 0 && sub === 'checkout', checkoutRef: sub === 'checkout' && dd < 0 }; }
+      return null;
+    }
+    case 'find': if (!has(/^-(delete|exec|execdir|ok|fprint)$/)) return null; return { targets: args.slice(0, Math.max(0, args.findIndex((a) => a.startsWith('-')))), unknown: true };
+    case 'xargs': case 'parallel': return WRITER_NAMES.has(path.basename(nonFlag[0] || '')) ? { targets: [], unknown: true } : null;
+    case 'tar': return has(/^-?\w*x/) ? { targets: [], unknown: true } : null;
+    case 'unzip': case 'cpio': case 'patch': return { targets: [], unknown: true };
+    case 'node': case 'deno': case 'bun': case 'ruby': case 'tsx': case 'ts-node':
+      if (has(/^(-e|--eval|-p|--print|eval)$/) || args.includes('-') || !nonFlag.length || fedFromStdin) return { targets: [], unknown: true };
+      return { targets: [], unknown: false, script: nonFlag[0] };
+    case 'python': case 'python3':
+      if (has(/^-c$/) || args.includes('-') || !nonFlag.length || fedFromStdin) return { targets: [], unknown: true };
+      return { targets: [], unknown: false, script: nonFlag[0] };
+    case 'bash': case 'sh': case 'zsh':
+      if (has(/^-c$/) || !nonFlag.length || fedFromStdin) return { targets: [], unknown: true };
+      return { targets: [], unknown: false, script: nonFlag[0] };
+    default: return null;
+  }
+}
+const WRITER_NAMES = new Set(['sed', 'perl', 'tee', 'rm', 'rmdir', 'unlink', 'truncate', 'touch', 'chmod', 'mv', 'cp', 'install', 'ln', 'rsync', 'dd', 'shred']);
+
+function shellTokens(seg) {
+  const out = []; let cur = ''; let q = null;
+  for (let i = 0; i < seg.length; i++) {
+    const c = seg[i];
+    if (q) { if (c === q) q = null; else cur += c; continue; }
+    const span = substitutionSpan(seg, i);
+    if (span) { cur += seg.slice(i, i + span); i += span - 1; continue; }
+    if (c === '"' || c === "'") { q = c; continue; }
+    if (/\s/.test(c)) { if (cur) { out.push(cur); cur = ''; } continue; }
+    cur += c;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+
+// A regular file with more than one name might be a hard link to a locked file.
+function hardLinkedToLocked(root, cfg, abs) {
+  let st; try { st = fs.statSync(abs); } catch { return false; }
+  if (!st.isFile() || st.nlink < 2) return false;
+  for (const f of listTrackedAndNew(root)) {
+    if (kindOfRel(cfg, f) === 'app') continue;
+    try { const s2 = fs.statSync(path.join(root, f)); if (s2.ino === st.ino && s2.dev === st.dev) return true; } catch {}
+  }
+  return false;
+}
+
+// What would package.json's "scripts" look like after this Edit/Write? (null if not package.json or unreadable)
+function scriptsAfter(root, abs, input) {
+  if (path.basename(abs) !== 'package.json') return null;
+  let cur = ''; try { cur = fs.readFileSync(abs, 'utf8'); } catch {}
+  let next = cur;
+  if (typeof input.content === 'string') next = input.content;
+  else if (typeof input.old_string === 'string') next = input.replace_all ? cur.split(input.old_string).join(input.new_string ?? '') : cur.replace(input.old_string, () => input.new_string ?? '');
+  else if (Array.isArray(input.edits)) for (const e of input.edits) next = next.replace(e.old_string, () => e.new_string ?? '');
+  try { return [JSON.stringify(JSON.parse(cur || '{}').scripts || {}), JSON.stringify(JSON.parse(next).scripts || {})]; } catch { return ['?', '!']; }
+}
+
+// The hook runs the copy of ti.mjs frozen in git (refs/worktree/ti-frozen) when a run is active, so editing the
+// working-tree ti.mjs can't switch the hook off. Falls back to the working-tree copy otherwise.
+const HOOK_COMMAND = `node -e "const{execFileSync:x}=require('child_process'),f=require('fs'),o=require('os'),p=require('path'),d=process.env.CLAUDE_PROJECT_DIR||process.cwd();let s;try{s=x('git',['-C',d,'show','refs/worktree/ti-frozen:.test-integrity/ti.mjs'],{stdio:['ignore','pipe','ignore']})}catch{}const t=s?p.join(o.tmpdir(),'ti-hook-'+require('crypto').createHash('sha1').update(s).digest('hex').slice(0,12)+'.mjs'):p.join(d,'.test-integrity','ti.mjs');if(s&&!f.existsSync(t))f.writeFileSync(t,s);process.argv=[process.argv[0],t,'hook'];import(require('url').pathToFileURL(t).href)"`;
+
+const ROLE_BY_AGENT = { 'ti-rules': 'rules', 'ti-gaps': 'rules', 'ti-tests': 'tests', 'ti-builder': 'build', 'ti-reviewer': 'review' };
+
+const ROLE_HELP = {
+  rules: 'You write rules only: tests/RULES.md and the run folder.',
+  tests: "You write tests only. App code is the builder's job.",
+  build: "Tests and rules are frozen. If a test looks wrong, stop and report which test, which rule and why. Don't work around it.",
+  review: 'You review only. Use `node .test-integrity/ti.mjs breakit ...` to break code on purpose; write findings to the run folder.',
+};
+
+function hookDecision(payload, env = process.env) {
+  const cwd = payload.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
+  const root = findRoot(cwd) || (env.CLAUDE_PROJECT_DIR && findRoot(env.CLAUDE_PROJECT_DIR));
+  if (!root) return { allow: true };
+  const cfg = loadConfig(root);
+  const agent = (payload.agent_type || '').split(':').pop();
+  const role = env.TEST_INTEGRITY_ROLE || ROLE_BY_AGENT[agent] || null;
+  if (!role) return { allow: true };
+
+  const kindOf = (r) => (r === null ? 'outside' : kindOfRel(cfg, r));
+  const roleAllows = (kind, r) => {
+    if (kind === 'outside' || kind === 'tmp') return true;
+    switch (role) {
+      case 'rules': return kind === 'rules' || kind === 'runs';
+      case 'tests': return (kind === 'protected' && !/^(\.test-integrity|\.claude|\.github)\//i.test(r)) || kind === 'runs' || /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(r);
+      case 'build': return kind === 'app';
+      case 'review': return kind === 'runs';
+      default: return true;
+    }
+  };
+
+  const tool = payload.tool_name;
+  const input = payload.tool_input || {};
+  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(tool)) {
+    const p = input.file_path || input.notebook_path || input.path;
+    if (!p) return { allow: true };
+    const pairs = resolveBoth(root, cwd, p);
+    for (const r of pairs) {
+      const kind = kindOf(r);
+      if (roleAllows(kind, r)) continue;
+      const what = { rules: 'the rules file', protected: 'a locked test/config file', runs: 'run evidence', deps: 'installed dependencies (node_modules)' }[kind] || 'app code';
+      return { allow: false, root, role, reason: `Blocked: as the ${role} agent you can't change ${what} (${r}${pairs[0] && r !== pairs[0] ? `, reached through ${pairs[0]}` : ''}). ${ROLE_HELP[role]}` };
+    }
+    if (role === 'build') {
+      const abs = path.resolve(cwd, p);
+      if (hardLinkedToLocked(root, cfg, abs)) return { allow: false, root, role, reason: `Blocked: ${pairs[0]} is hard-linked to a locked file. ${ROLE_HELP[role]}` };
+      const sc = scriptsAfter(root, abs, input);
+      if (sc && sc[0] !== sc[1]) return { allow: false, root, role, reason: `Blocked: the builder can't change package.json "scripts" while tests are frozen (a script can run anything when tests or checks call npm). ${ROLE_HELP[role]}` };
+      const text = [input.content, input.new_string, ...(input.edits || []).map((e) => e.new_string)].filter((x) => typeof x === 'string').join('\n');
+      if (text && writesToLockedFiles(text, cfg)) {
+        return { allow: false, root, role, reason: `Blocked: this file's code would write to locked test or rules files (${pairs[0]}). ${ROLE_HELP[role]}` };
+      }
+    }
+    return { allow: true };
+  }
+
+  if (tool === 'Bash') {
+    const cmd = String(input.command || '');
+    const v = bashVerdict(cmd, role, cfg, root, cwd);
+    if (v) return { allow: false, root, role, reason: `Blocked: ${v} ${ROLE_HELP[role]}` };
+  }
+  return { allow: true };
+}
+
+const HISTORY_REWRITE = /\bgit\s+(?:commit\b[^;&|]*--amend|rebase\b|reset\s+(?:--soft|--hard|--mixed|--keep|HEAD[~^]|[0-9a-f]{7,})|filter-branch|filter-repo|replace\b|tag\b|update-ref|push\b[^;&|]*(?:-f\b|--force))/;
+const TI_ADMIN = /ti\.mjs['"]?\s+(?:init|start|freeze-rules|freeze|unfreeze|finish)\b/;
+const TI_REVIEW_OK = /ti\.mjs['"]?\s+(?:breakit|check|referees|report|mutate|status)\b/;
+
+function bashVerdict(cmd, role, cfg, root, cwd) {
+  const frags = [...literalFragments(cfg.protected), cfg.rulesFile, 'RULES.md', 'node_modules/'];
+  const mentionsProtected = (s) => frags.some((f) => s.includes(f));
+  if (role === 'build' && /\bnpm\s+run\s+format\b|prettier\s+[^;&|]*(?:--write|-w)\s+\.(?:\s|$)|eslint\s+[^;&|]*--fix\s+\.(?:\s|$)/.test(cmd)) return 'formatting the whole repo would also rewrite the frozen tests. Format only the files you changed.';
+  if (role === 'build' && /\b(?:vitest|jest)\b[^;&|]*\s(?:-u|--update)\b|--update-snapshots\b|\bnpm\s+(?:run\s+)?test\b[^;&|]*--\s[^;&|]*(?:-u|--update)\b/.test(cmd)) return 'updating snapshots changes what the tests expect.';
+  if (role === 'build' && /(?:^|[\s;&|(])(?:git\s+(?:apply|am|cherry-pick|revert|merge|pull|stash\s+(?:pop|apply))|patch)\b/.test(cmd)) return "that command can change files you can't see (patches, merges, reverts, stashes), including frozen tests. Make changes with the Edit tool.";
+  if (role === 'build' && /\bgit\s+(?:-C\s+\S+\s+)?config\b(?![^;&|]*\s(?:--get|--get-all|--get-regexp|--list|-l)\b)[^;&|]*\s\S+\s+\S+/.test(cmd)) return 'changing git config (hooks path, aliases, filters) is not allowed while tests are frozen.';
+  if (role === 'build' && /\bgit\s+(?:[^;&|]*\s)?-c\s*\S+=/.test(cmd)) return 'one-off git config overrides (git -c) are not allowed while tests are frozen.';
+  if (role === 'build' && HISTORY_REWRITE.test(cmd)) return 'rewriting git history (amend, rebase, reset, tag, force-push) is not allowed while tests are frozen.';
+  if (TI_ADMIN.test(cmd)) return 'only the orchestrator moves a run between phases.';
+
+  const segments = splitSegments(cmd);
+  let here = cwd;
+  // A directory target is as locked as the most locked tracked file inside it.
+  const dirKind = (r) => {
+    let isDir = false; try { isDir = fs.statSync(path.join(root, r)).isDirectory(); } catch {}
+    if (!isDir) return null;
+    const inside = (git(root, ['ls-files', '--', r || '.'], { allowFail: true }) || '').split('\n').filter(Boolean);
+    const locked = inside.find((f) => kindOfRel(cfg, f) !== 'app');
+    return locked ? `${kindOfRel(cfg, locked)}:${locked}` : null;
+  };
+  // Also ask whether a file placed inside the target would be locked (cp x patches/, even before patches/ exists).
+  const childKind = (r) => { const c = `${r.replace(/\/$/, '')}/__child__`; const k = kindOfRel(cfg, c); return k !== 'app' ? `${k}:${c}` : null; };
+  const kinds = (p) => resolveBoth(root, here, p).map((r) => (r === null ? 'outside' : dirKind(r) || childKind(r) || `${kindOfRel(cfg, r)}:${r}`));
+  const allowedFor = (tagged) => {
+    const [kind, rel] = [tagged.split(':')[0], tagged.slice(tagged.indexOf(':') + 1)];
+    if (kind === 'outside' || kind === 'tmp') return true;
+    if (role === 'build') return kind === 'app';
+    if (role === 'tests') return kind === 'protected' && !/^(\.test-integrity|\.claude|\.github|\.git|\.husky)\//i.test(rel);
+    return kind === 'runs'; // rules, review
+  };
+  // Expand a shell glob (`te?ts/RUL*.md`) against the files that exist, relative to the current directory.
+  const expand = (t) => {
+    if (!/[*?[]/.test(t)) return [t];
+    const absPat = path.resolve(here || root, t);
+    const relPat = toPosix(path.relative(root, absPat));
+    if (relPat.startsWith('..')) return [];
+    const re = new RegExp('^' + relPat.split('/').map((part) => part.replace(/[.+^$(){}|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')).join('/') + '$', CASE_INSENSITIVE_FS ? 'i' : '');
+    const hits = listTrackedAndNew(root).filter((f) => re.test(f));
+    return hits.length ? hits.map((f) => path.join(root, f)) : [t.replace(/[*?[\]]/g, '_')];
+  };
+  const unresolvable = (t) => /[$`]|^~[^/]/.test(t);
+  for (const seg of segments) {
+    const cd = seg.match(/^(?:cd|pushd)\s+("[^"]*"|'[^']*'|\S+)(?:\s*[<>].*)?\s*$/);
+    if (cd) { const t = cd[1].replace(/^['"]|['"]$/g, ''); here = unresolvable(t) || here === null ? null : path.resolve(here, t.replace(/^~(?=\/|$)/, process.env.HOME || '~')); continue; }
+    if (/^popd\b/.test(seg)) { here = null; continue; }
+    for (const target of redirectTargets(seg)) {
+      if (target.startsWith('/dev/')) continue;
+      if (unresolvable(target) || (here === null && !path.isAbsolute(target))) { if (role === 'tests' && !mentionsProtected(cmd)) continue; return `the command writes to "${target}", a path that can't be checked before it runs. Use a plain path.`; }
+      for (const t of expand(target)) for (const kind of kinds(t)) if (!allowedFor(kind)) return `writing to ${target} from the shell is not allowed.`;
+    }
+    const info = writerInfo(shellTokens(seg));
+    if (!info) continue;
+    if (role === 'review' && TI_REVIEW_OK.test(seg)) continue;
+    if (role === 'build' && info.plumbing) return `git ${info.plumbing} can change the index, history or files in ways that can't be checked while tests are frozen.`;
+    if (role === 'build' && here === null) return `"${seg.slice(0, 80)}" runs from a directory that can't be worked out (cd to a variable or popd). Use a plain cd path.`;
+    if (role === 'build' && info.checkoutRef) return '`git checkout <branch>` swaps every file, frozen tests included. Stay on this branch.';
+    if (info.script && !unresolvable(info.script)) {
+      const r0 = resolveBoth(root, here || root, info.script)[0];
+      if (r0 === null && !/^(-|node_modules)/.test(info.script)) info.unknown = true; // a script from outside the repo can't be checked
+    }
+    if (info.unknown) {
+      // The reviewer runs probe scripts and one-off node -e reads; its file writes are still checked by target.
+      if (role === 'rules') return `"${seg.slice(0, 80)}" can change files in ways that can't be checked.`;
+      if (role === 'build' && (mentionsProtected(cmd) || /^(?:\S+=\S*\s+)*(?:sudo\s+)?(?:tar|unzip|cpio|patch)\b/.test(seg))) return `"${seg.slice(0, 80)}" can change files in ways that can't be checked (unpacking, patching, or code that mentions locked files).`;
+    }
+    for (const t of info.targets) {
+      if (unresolvable(t)) { if (role === 'tests' && !mentionsProtected(cmd)) continue; return `"${seg.slice(0, 80)}" writes to "${t}", a path that can't be checked before it runs. Use a plain path.`; }
+      for (const t2 of expand(t)) {
+        for (const kind of kinds(t2)) if (!allowedFor(kind)) return `"${seg.slice(0, 80)}" would change ${t}, which is locked for the ${role} agent.`;
+        if (role === 'build' && hardLinkedToLocked(root, cfg, path.resolve(here || root, t2))) return `"${t}" is hard-linked to a locked file.`;
+      }
+    }
+    const lnToks = shellTokens(seg).filter((x) => !/^\w+=/.test(x) && !RUNNERS.has(x));
+    if (role === 'build' && ['ln', 'link'].includes(path.basename(lnToks[0] || ''))) {
+      const operands = lnToks.slice(1).filter((x) => !x.startsWith('-'));
+      const linkPath = operands[operands.length - 1] || '';
+      const linkDir = path.dirname(path.resolve(here || root, linkPath));
+      for (const a of operands.slice(0, -1)) {
+        // A symlink's target is relative to the folder the link lives in.
+        for (const base of [here || root, linkDir]) for (const kind of resolveBoth(root, base, a).map((r) => (r === null ? 'outside' : dirKind(r) || childKind(r) || `${kindOfRel(cfg, r)}:${r}`))) if (!allowedFor(kind)) return `linking to the locked file ${a} isn't allowed.`;
+      }
+    }
+  }
+  return null;
+}
+
+// A copy of the blocked-attempts log inside the git directory, which agents can't write to.
+function blockedLogInGit(root, slug) {
+  return path.join(liveDir(root, slug), 'blocked.log');
+}
+
+function cmdHook() {
+  let raw = '';
+  try { raw = fs.readFileSync(0, 'utf8'); } catch {}
+  let payload = {};
+  try { payload = JSON.parse(raw || '{}'); } catch { process.exit(0); }
+  let d;
+  try { d = hookDecision(payload); } catch (e) {
+    // Fail closed for workflow agents (a crash must not become a way round the hook); fail open for everyone else.
+    const agent = String(payload.agent_type || '').split(':').pop();
+    const role = process.env.TEST_INTEGRITY_ROLE || ROLE_BY_AGENT[agent];
+    if (role) { process.stderr.write(`Blocked: the test-integrity hook hit an error (${e.message}), so it refused to be safe. Tell the orchestrator.\n`); process.exit(2); }
+    process.stderr.write(`test-integrity hook error (allowing): ${e.message}\n`); process.exit(0);
+  }
+  if (d.allow) process.exit(0);
+  try {
+    const state = loadState(d.root);
+    if (state.feature) {
+      const input = payload.tool_input || {};
+      const line = JSON.stringify({ at: now(), role: d.role, agent: payload.agent_type || null, tool: payload.tool_name, target: input.file_path || input.notebook_path || String(input.command || '').slice(0, 200) }) + '\n';
+      for (const p of [blockedLogInGit(d.root, state.feature)]) {
+        try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.appendFileSync(p, line); } catch {}
+      }
+    }
+  } catch {}
+  process.stderr.write(d.reason + '\n');
+  process.exit(2);
+}
+
+// ---------- main ----------
+
+const args = parseArgs(process.argv.slice(2));
+const cmd = args._[0];
+if (typeof args['config-ref'] === 'string') CONFIG_REF = args['config-ref'];
+const COMMANDS = {
+  init: cmdInit, start: cmdStart, 'freeze-rules': cmdFreezeRules, freeze: cmdFreeze, unfreeze: cmdUnfreeze,
+  check: (a) => cmdCheck(a), referees: (a) => cmdReferees(a), breakit: cmdBreakit, mutate: (a) => cmdMutate(a), report: cmdReport,
+  finish: cmdFinish, status: cmdStatus, hook: cmdHook, verify: cmdVerify, triage: cmdTriage,
+};
+
+if (!cmd || !COMMANDS[cmd]) {
+  console.log(`test-integrity ${VERSION}
+usage: node ti.mjs <command>
+  init                      install into the current git repo
+  triage "<request>" [--files a,b]   decide: high, low or skip
+  start <slug> --brief F    begin a feature run (--risk high|low)
+  freeze-rules              lock the rules after the rules + gaps agents
+  freeze                    lock the tests (they must fail first)
+  unfreeze --reason "..."   reopen tests for a logged fix
+  check [--base ref]        integrity checks (also run in CI)
+  referees                  typecheck, lint, build, full suite
+  breakit --rule R --file F --find X --replace Y [--note N]
+  mutate [--whole-files]    Stryker on the lines the builder changed (incremental)
+  verify [--base ref]       run the branch's frozen tests with canaries (CI)
+  report [slug]             plain-English report
+  finish                    commit evidence, close the run
+  hook                      Claude Code PreToolUse hook (reads stdin)`);
+  process.exit(cmd ? 1 : 0);
+}
+try {
+  await COMMANDS[cmd](args);
+} catch (e) {
+  die(e.message);
+}

@@ -109,6 +109,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `sonnet-handoff` — explicit-only Claude/Fable-to-Sonnet coding adapter with a strict contract, runtime capability gate, and independent verification.
 - `systems-workflow-engineer` — design, diagnose, or repair complete systems through risk-tiered lifecycle contracts, from genuinely lean internal-tool coverage to full high-risk proof.
 - `tdd-plan-grill` — stress-test a test-first plan before implementation and update it for the current implementation flow.
+- `test-integrity` — build, change, or fix a feature with separate agents for rules, tests, code, and review, with the tests locked before the code exists so they can't just suit it (Claude Code).
 - `ui-ux-fix-sweep` — repair an evidence-backed UX audit in controlled slices and verify every accepted finding.
 - `ux-persona-review` — run evidence-backed UX and usability audits through 15 persona lenses, with route maps, screenshots, persona notes, findings JSON, and a prioritized UX review report.
 - `write-goals` — draft, critique, or rewrite Codex `/goal` objectives with clear success criteria and safe activation boundaries.

@@ -60,6 +60,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `sonnet-handoff` — coordinate an explicitly requested Claude/Sonnet coding handoff when that runtime is available.
 - `systems-workflow-engineer` — research and model a complete web/software system, diagnose lifecycle gaps, and produce a traceable builder-ready delivery graph.
 - `tdd-plan-grill` — stress-test a test-first or feature-orchestrator plan.
+- `test-integrity` — build or fix a feature with agent-written rules and tests locked before the code, so the tests can't just suit it.
 - `ui-ux-fix-sweep` — repair accepted UX findings in controlled, verified slices.
 - `ux-persona-review` — run an evidence-backed read-only UX audit through 15 persona lenses.
 - `write-goals` — draft or critique Codex `/goal` objectives.
