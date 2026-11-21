@@ -541,7 +541,7 @@ You check, cold, whether the code really does what the rules say and whether the
 
    The tool applies the change in a clean copy of the commit, runs that rule's tests, and records the result. Breaks must still compile. Prefer subtle bugs. Aim for 15 or more.
 4. Where you suspect the code is wrong for real inputs, prove it: write a small probe script under /tmp that imports the real module, run it, and record the input, the output and what the rule requires.
-5. Write findings to \`.test-integrity/runs/<slug>/review.md\`, one per line:
+5. Write findings to \`.test-integrity/runs/<slug>/review.md\`. Its first line must be \`Reviewed commit: <sha>\`, using the output of \`git rev-parse HEAD\` from when you started. A review without it, or of older code, doesn't count. Then one finding per line:
 
        - [blocking] <plain-English problem>. Rule R7. Evidence: <command and what it showed>
        - [note] <smaller issue>
@@ -1280,7 +1280,7 @@ function cmdReport(args) {
   let breaks = readJSON(evidencePath(root, slug, 'breakit.json'), []);
   let mut = readJSON(evidencePath(root, slug, 'mutation.json'), null);
   const pre = readJSON(path.join(dir, 'pre-build.json'), null);
-  const reviewText = fs.existsSync(evidencePath(root, slug, 'review.md')) ? fs.readFileSync(evidencePath(root, slug, 'review.md'), 'utf8') : null;
+  let reviewText = fs.existsSync(evidencePath(root, slug, 'review.md')) ? fs.readFileSync(evidencePath(root, slug, 'review.md'), 'utf8') : null;
   const exceptionsText = fs.existsSync(path.join(dir, 'exceptions.md')) ? fs.readFileSync(path.join(dir, 'exceptions.md'), 'utf8').trim() : '';
   const blockedPath = evidencePath(root, slug, 'blocked.log');
   const blockedAll = fs.existsSync(blockedPath) ? fs.readFileSync(blockedPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : [];
@@ -1301,6 +1301,16 @@ function cmdReport(args) {
   if (staleBreaks.length) staleNotes.push(`${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run those break-its again.`);
   breaks = breaks.filter((b) => !staleSince(b.commit));
   if (mut && staleSince(mut.commit)) { staleNotes.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
+  // The cold review only counts for the commit it names on its first line.
+  let reviewStale = null;
+  if (reviewText) {
+    const m = reviewText.match(/Reviewed commit:\s*`?([0-9a-f]{7,40})/i);
+    const reviewed = m ? git(root, ['rev-parse', '--verify', '--quiet', `${m[1]}^{commit}`], { allowFail: true }) : null;
+    if (!reviewed || staleSince(reviewed)) {
+      reviewStale = m ? `The cold review was of older code (${m[1].slice(0, 8)}), and the code has changed since. Run the reviewer again.` : "The cold review doesn't say which commit it reviewed, so it can't vouch for the current code. Run the reviewer again.";
+      reviewText = null;
+    }
+  }
 
   const rules = loadRules(root, cfg).filter((r) => r.section === slug && !r.retired);
   const suite = ref?.suite || [];
@@ -1345,14 +1355,15 @@ function cmdReport(args) {
   }
   const blocking = reviewText ? reviewText.split('\n').filter((l) => /\[blocking\]/i.test(l)) : [];
   const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
-  if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
+  if (reviewStale) gaps.push(reviewStale);
+  else if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
   for (const b of blocking) problems.push(`Reviewer: ${b.replace(/^\s*-\s*\[blocking\]\s*/i, '')}`);
   if (inconclusive.length) gaps.push(`Some planted bugs stopped the code loading, so they prove nothing about the tests. Try a subtler break on: ${[...new Set(inconclusive)].join(', ')}.`);
   if (untried.length) gaps.push(`High-risk rules never broken on purpose, so it's unproven their tests bite: ${untried.join(', ')}.`);
   if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
   for (const e of check.exceptions) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
   if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
-  if (mut && mut.survived > 0) gaps.push(`${mut.survived} automatic code mutation(s) survived the tests (score ${mut.score}%).`);
+  if (mut && mut.survived + (mut.noCoverage || 0) > 0) gaps.push(`${mut.survived + (mut.noCoverage || 0)} automatic code mutation(s) got past the tests: ${mut.survived} survived and ${mut.noCoverage || 0} weren't covered by any test (score ${mut.score}%).`);
 
   const verdict = problems.length ? 'NOT READY' : weak.length || gaps.length ? 'READY, WITH GAPS' : 'READY';
   const passingRules = rules.filter((r) => (map[r.id] || []).length && !(map[r.id] || []).some((t) => t.status === 'failed')).length;
