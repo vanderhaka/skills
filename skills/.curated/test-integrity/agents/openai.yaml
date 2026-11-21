@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Integrity"
+  short_description: "Tests written and locked before the code, so agents can't game them"
+  default_prompt: "Use $test-integrity for this feature: triage the risk, then run the rules, tests, build and review agents with the tests locked."
