@@ -588,7 +588,6 @@ jobs:
         env:
           BASE: origin/\${{ github.base_ref || 'main' }}
         run: |
-          git fetch --no-tags origin "\${{ github.base_ref || 'main' }}"
           git show "$BASE:.test-integrity/ti.mjs" > "$RUNNER_TEMP/ti.mjs" 2>/dev/null || cp .test-integrity/ti.mjs "$RUNNER_TEMP/ti.mjs"
           CFG_REF="$BASE"; git cat-file -e "$BASE:.test-integrity/config.json" 2>/dev/null || CFG_REF=HEAD
           node "$RUNNER_TEMP/ti.mjs" check --base "$BASE" --config-ref "$CFG_REF"
@@ -806,9 +805,11 @@ function cmdFreeze(args) {
     die('every test for this feature already passes before anything is built, so they may not test the new behaviour. If that is genuinely expected, rerun with --allow-pass.');
   }
   const dir = runDir(root, state.feature);
-  writeJSON(path.join(dir, 'pre-build.json'), { at: now(), perRule, alreadyPassing: alreadyPassing.map((p) => p.id) });
-
   const isUnfreeze = state.phase === 'tests-fix';
+  // The before-build record is made once, at the first freeze. A refreeze can come after the code exists, so it keeps it.
+  const keepPreBuild = isUnfreeze && fs.existsSync(path.join(dir, 'pre-build.json'));
+  if (!keepPreBuild) writeJSON(path.join(dir, 'pre-build.json'), { at: now(), perRule, alreadyPassing: alreadyPassing.map((p) => p.id) });
+
   const toCommit = protectedPathsInTree(root, cfg).filter((p) => !p.startsWith('.test-integrity/state') && !p.startsWith('.test-integrity/tmp'));
   toCommit.push(path.relative(root, dir));
   const msg = isUnfreeze ? `ti(${state.feature}): refreeze tests\n\nti-unfreeze: ${state.unfreezeReason}` : `ti(${state.feature}): freeze tests`;
@@ -818,7 +819,7 @@ function cmdFreeze(args) {
   git(root, ['update-ref', FROZEN_REF, freezeSha]);
   const loadFails = res.tests.filter((t) => t.fileError).length;
   console.log(`Froze tests at ${freezeSha?.slice(0, 8)} for ${perRule.length} rules.${loadFails ? ` ${loadFails} test file(s) failed to load, which is expected when the code they test doesn't exist yet.` : ''}`);
-  if (alreadyPassing.length) console.log(`Already passing before build (check they're not toothless): ${alreadyPassing.map((p) => p.id).join(', ')}`);
+  if (alreadyPassing.length && !keepPreBuild) console.log(`Already passing before build (check they're not toothless): ${alreadyPassing.map((p) => p.id).join(', ')}`);
   console.log('Phase: build. Next: ti-builder agent.');
 }
 
@@ -897,7 +898,19 @@ function cmdCheck(args, { quiet = false } = {}) {
     let appSeen = null;
     let frozen = false;
     for (const c of commits) {
-      const files = (git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', '-m', c]) || '').split('\n').filter(Boolean);
+      const parents = (git(root, ['rev-list', '--parents', '-n', '1', c]) || '').split(' ').slice(1);
+      let files;
+      if (parents.length > 1) {
+        // A merge (e.g. GitHub's "Update branch"): only what it changes on this branch counts, and a file it brings
+        // in from the base branch unchanged doesn't. Anything edited while merging is checked as usual.
+        files = (git(root, ['diff', '--name-only', parents[0], c]) || '').split('\n').filter(Boolean);
+        const fromBase = parents.slice(1).filter((p) => spawnSync('git', ['merge-base', '--is-ancestor', p, base], { cwd: root }).status === 0);
+        const blob = (rev, f) => git(root, ['rev-parse', '--verify', '--quiet', `${rev}:${f}`], { allowFail: true });
+        if (fromBase.length) files = files.filter((f) => !fromBase.some((p) => blob(c, f) === blob(p, f)));
+        if (!files.length) continue;
+      } else {
+        files = (git(root, ['diff-tree', '--no-commit-id', '--name-only', '-r', c]) || '').split('\n').filter(Boolean);
+      }
       const msg = git(root, ['log', '-1', '--format=%B', c]);
       const short = c.slice(0, 8);
       const prot = files.filter((f) => (isProtected(f) || f === cfg.rulesFile) && !isRunEvidence(f));
@@ -1157,6 +1170,7 @@ function cmdBreakit(args) {
     if (!buildError) res = runResults(root, cfg, subset, where, { canaries });
   } finally {
     restore();
+    for (const c of canaries) { try { fs.rmSync(path.join(where, c.rel), { force: true }); } catch {} } // also when the run never started
     if (inPackage) restoreBuildError = rebuild();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
@@ -1213,7 +1227,7 @@ function cmdMutate(args = {}) {
   const runTests = testFilesForRules(root, cfg, runRules);
   const scratch = path.join(where, '.test-integrity', 'tmp');
   // Mutate only the lines changed since the tests were frozen (the builder's work), unless --whole-files.
-  const since = state.freezeSha || base;
+  const since = state.freezes?.[0]?.sha || state.freezeSha || base; // the first freeze: a refreeze comes after the build
   const mutateSpec = args['whole-files'] ? targets : targets.flatMap((f) => {
     const diff = git(root, ['diff', '-U0', since, 'HEAD', '--', f], { allowFail: true }) || '';
     if (/^new file mode/m.test(diff)) return [f];
@@ -1244,9 +1258,10 @@ function cmdMutate(args = {}) {
     reportPath = '.test-integrity/tmp/mutation.json';
   }
   console.log(`Mutation testing ${targets.length} file(s): ${targets.join(', ')}`);
+  try { fs.rmSync(path.join(where, reportPath), { force: true }); } catch {} // never read a previous run's report
   const res = runShell(root, cmd, { timeoutMs: 60 * 60 * 1000, cwd: where });
-  const report = readJSON(path.join(where, reportPath), null);
-  if (!report) { console.log(`No mutation report found (exit ${res.code}). Is Stryker installed?\n${res.out.slice(-1500)}`); process.exitCode = 1; return; }
+  const report = res.code === 0 ? readJSON(path.join(where, reportPath), null) : null;
+  if (!report) { console.log(`Mutation testing failed (exit ${res.code}), so no results were recorded. Is Stryker installed?\n${res.out.slice(-1500)}`); process.exitCode = 1; return; }
   let killed = 0; let survived = 0; let noCov = 0; let other = 0;
   const survivors = [];
   for (const [f, data] of Object.entries(report.files || {})) {
@@ -1295,12 +1310,13 @@ function cmdReport(args) {
     const changed = (git(root, ['diff', '--name-only', sha, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean);
     return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp'));
   };
-  const staleNotes = [];
+  const staleNotes = []; // must-fix: the outside checks are required evidence
+  const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
   if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
   const staleBreaks = breaks.filter((b) => staleSince(b.commit));
-  if (staleBreaks.length) staleNotes.push(`${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run those break-its again.`);
+  if (staleBreaks.length && staleBreaks.length === breaks.length) staleGaps.push(`All ${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run the break-its again.`);
   breaks = breaks.filter((b) => !staleSince(b.commit));
-  if (mut && staleSince(mut.commit)) { staleNotes.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
+  if (mut && staleSince(mut.commit)) { staleGaps.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
   // The cold review only counts for the commit it names on its first line.
   let reviewStale = null;
   if (reviewText) {
@@ -1322,6 +1338,7 @@ function cmdReport(args) {
   const inconclusive = []; // rules with a break-it that couldn't run (e.g. the planted change broke loading)
   const preTrue = [];    // rules already true before the build, never proven by a break-it
   const gaps = [];       // other things not proven
+  gaps.push(...staleGaps);
 
   const rows = rules.map((r) => {
     const ts = map[r.id] || [];
