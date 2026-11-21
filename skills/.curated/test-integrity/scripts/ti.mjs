@@ -30,7 +30,8 @@ const fold = (p) => (CASE_INSENSITIVE_FS ? p.toLowerCase() : p);
 
 function git(root, args, opts = {}) {
   try {
-    return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }).trim();
+    const out = execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+    return opts.raw ? out.replace(/\n+$/, '') : out.trim(); // raw keeps leading spaces, e.g. porcelain status columns
   } catch (e) {
     if (opts.allowFail) return null;
     throw new Error(`git ${args.join(' ')} failed: ${(e.stderr || e.message).toString().trim()}`);
@@ -370,7 +371,7 @@ function defaultCleanLinks(root) {
 
 function verifyDir(root, cfg, args) {
   if (args['in-place']) return root;
-  const dirty = (git(root, ['status', '--porcelain', '--untracked-files=no']) || '').split('\n').filter((l) => l && !/\.test-integrity\/(runs|state|tmp)/.test(l));
+  const dirty = (git(root, ['status', '--porcelain', '--untracked-files=no'], { raw: true }) || '').split('\n').filter((l) => l && !/\.test-integrity\/(runs|state|tmp)/.test(l));
   if (dirty.length) console.log(`Note: checking the committed code (HEAD). ${dirty.length} uncommitted change(s) are ignored.`);
   return cleanCopy(root, cfg);
 }
@@ -564,8 +565,6 @@ const WORKFLOW = `name: test-integrity
 on:
   pull_request_target:   # integrity job: trusted checker from the base branch, reads history only
   pull_request:          # frozen-tests job: runs the branch's frozen tests on a fresh install
-  push:
-    branches: [main]
 permissions:
   contents: read
 concurrency: # one run per PR and event; a newer push cancels the older run
@@ -742,7 +741,7 @@ function commitPaths(root, paths, message) {
 
 function protectedPathsInTree(root, cfg) {
   const isProtected = makeMatcher(cfg.protected);
-  const changed = (git(root, ['status', '--porcelain', '--untracked-files=all']) || '').split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
+  const changed = (git(root, ['status', '--porcelain', '--untracked-files=all'], { raw: true }) || '').split('\n').filter(Boolean).map((l) => l.slice(3).replace(/^.* -> /, ''));
   return changed.filter((f) => isProtected(f) || f === cfg.rulesFile);
 }
 
@@ -1310,19 +1309,25 @@ function cmdReport(args) {
   const problems = [];   // something is broken: NOT READY
   const weak = [];       // tests that didn't catch a planted bug
   const untried = [];    // high-risk rules never broken on purpose
+  const inconclusive = []; // rules with a break-it that couldn't run (e.g. the planted change broke loading)
   const preTrue = [];    // rules already true before the build, never proven by a break-it
   const gaps = [];       // other things not proven
 
   const rows = rules.map((r) => {
     const ts = map[r.id] || [];
     const failing = ts.filter((t) => t.status === 'failed').length;
-    const b = breaks.filter((x) => x.rule === r.id);
+    const passing = ts.filter((t) => t.status === 'passed').length;
+    const skippedN = ts.filter((t) => t.status === 'skipped').length;
+    const allB = breaks.filter((x) => x.rule === r.id);
+    const b = allB.filter((x) => x.verdict !== 'inconclusive'); // an inconclusive break-it proves nothing
+    if (allB.length > b.length) inconclusive.push(r.id);
     const bCaught = b.filter((x) => x.verdict === 'caught').length;
     const bMissed = b.filter((x) => x.verdict === 'missed' || x.verdict === 'caught-elsewhere').length;
     const isHigh = r.tags.some((t) => high.has(t));
-    const status = !ref ? 'not run' : ts.length === 0 ? 'no tests ran' : failing ? `${failing}/${ts.length} failing` : `${ts.length} passing`;
-    const breakCol = b.length ? `${bCaught}/${b.length} caught` : isHigh && meta.risk === 'high' ? 'not tried' : '-';
-    if (ref && (ts.length === 0 || failing)) problems.push(`${r.id} isn't passing: ${r.text}`);
+    const status = !ref ? 'not run' : ts.length === 0 ? 'no tests ran' : failing ? `${failing}/${ts.length} failing` : skippedN ? `${passing} passing, ${skippedN} skipped` : `${passing} passing`;
+    const breakCol = b.length ? `${bCaught}/${b.length} caught` : allB.length ? 'inconclusive' : isHigh && meta.risk === 'high' ? 'not tried' : '-';
+    if (ref && (passing === 0 || failing)) problems.push(`${r.id} isn't passing: ${r.text}`);
+    else if (ref && skippedN) problems.push(`${r.id}: ${skippedN} frozen test(s) were skipped. Frozen tests must run, and CI rejects skipped ones.`);
     if (b.some((x) => x.verdict === 'rigged')) problems.push(`${r.id}: the test runner reported a must-fail canary as passing during break-its. Test results can't be trusted.`);
     if (bMissed) weak.push(`${r.id}: ${bMissed} planted bug(s) got past its tests (${b.filter((x) => x.verdict !== 'caught').map((x) => x.note || 'unnamed').slice(0, 2).join('; ')}).`);
     if (!b.length && isHigh && meta.risk === 'high') untried.push(r.id);
@@ -1342,6 +1347,7 @@ function cmdReport(args) {
   const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
   if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
   for (const b of blocking) problems.push(`Reviewer: ${b.replace(/^\s*-\s*\[blocking\]\s*/i, '')}`);
+  if (inconclusive.length) gaps.push(`Some planted bugs stopped the code loading, so they prove nothing about the tests. Try a subtler break on: ${[...new Set(inconclusive)].join(', ')}.`);
   if (untried.length) gaps.push(`High-risk rules never broken on purpose, so it's unproven their tests bite: ${untried.join(', ')}.`);
   if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
   for (const e of check.exceptions) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
