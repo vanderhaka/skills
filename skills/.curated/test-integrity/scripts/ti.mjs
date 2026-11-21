@@ -1157,6 +1157,7 @@ function cmdBreakit(args) {
     if (!buildError) res = runResults(root, cfg, subset, where, { canaries });
   } finally {
     restore();
+    for (const c of canaries) { try { fs.rmSync(path.join(where, c.rel), { force: true }); } catch {} } // also when the run never started
     if (inPackage) restoreBuildError = rebuild();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
@@ -1244,9 +1245,10 @@ function cmdMutate(args = {}) {
     reportPath = '.test-integrity/tmp/mutation.json';
   }
   console.log(`Mutation testing ${targets.length} file(s): ${targets.join(', ')}`);
+  try { fs.rmSync(path.join(where, reportPath), { force: true }); } catch {} // never read a previous run's report
   const res = runShell(root, cmd, { timeoutMs: 60 * 60 * 1000, cwd: where });
-  const report = readJSON(path.join(where, reportPath), null);
-  if (!report) { console.log(`No mutation report found (exit ${res.code}). Is Stryker installed?\n${res.out.slice(-1500)}`); process.exitCode = 1; return; }
+  const report = res.code === 0 ? readJSON(path.join(where, reportPath), null) : null;
+  if (!report) { console.log(`Mutation testing failed (exit ${res.code}), so no results were recorded. Is Stryker installed?\n${res.out.slice(-1500)}`); process.exitCode = 1; return; }
   let killed = 0; let survived = 0; let noCov = 0; let other = 0;
   const survivors = [];
   for (const [f, data] of Object.entries(report.files || {})) {
