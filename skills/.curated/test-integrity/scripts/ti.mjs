@@ -323,35 +323,65 @@ function runnerExitProblem(root, cfg, files, cwd) {
 // Loaded into each test file's process under Node's test runner: every test gets its own time limit.
 const NODE_TEST_TIMEOUT = String.raw`'use strict';
 // test-integrity: a time limit on each test of Node's test runner (TI_TEST_TIMEOUT_MS), so a hung test fails on
-// its own instead of stalling its file. The runner's own --test-timeout times whole files.
+// its own instead of stalling its file (the runner's own --test-timeout times whole files), and a file whose tests
+// have all finished can't be kept running by something a hung test left open. Each test file gets
+// its own copy of the wrapped functions, built as if written in that file, because Node records a test's file
+// from the code that calls test().
 (() => {
   const ms = Number(process.env.TI_TEST_TIMEOUT_MS);
-  if (!(ms > 0) || !process.env.NODE_TEST_CONTEXT || globalThis.__tiTimedTest) return;
+  if (!(ms > 0) || globalThis.__tiTimedFor) return;
+  // The runner passes --require on to each test file's process, but not to programs a test starts (which still
+  // see NODE_OPTIONS), so that flag is how a test file's process knows it is one.
+  const mark = '--require=' + __filename;
+  if (!process.env.NODE_TEST_CONTEXT) { if (process.execArgv.includes('--test')) process.execArgv.push(mark); return; }
+  if (!process.execArgv.includes(mark)) return;
   const Module = require('module');
-  const timed = (fn) => {
-    if (typeof fn !== 'function') return fn;
-    const w = function (...a) {
-      const o = a.findIndex((x) => x !== null && typeof x === 'object');
-      if (o >= 0) { if (a[o].timeout === undefined) a[o] = { ...a[o], timeout: ms }; }
-      else { const f = a.findIndex((x) => typeof x === 'function'); a.splice(f >= 0 ? f : a.length, 0, { timeout: ms }); }
-      return fn.apply(this, a);
-    };
-    for (const k of Reflect.ownKeys(fn)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = fn[k]; } catch {} }
-    if (typeof fn.only === 'function') w.only = timed(fn.only);
-    return w;
-  };
+  const vm = require('vm');
+  const url = require('url');
   const real = require('node:test');
-  const wrapped = timed(real);
-  wrapped.test = timed(real.test); wrapped.it = timed(real.it);
-  Object.defineProperty(globalThis, '__tiTimedTest', { value: wrapped });
+  const addLimit = (a) => {
+    const o = a.findIndex((x) => x !== null && typeof x === 'object');
+    if (o >= 0) { if (a[o].timeout === undefined) a[o] = { ...a[o], timeout: ms }; }
+    else { const f = a.findIndex((x) => typeof x === 'function'); a.splice(f >= 0 ? f : a.length, 0, { timeout: ms }); }
+    return a;
+  };
+  const byFile = new Map();
+  function timedFor(file) {
+    if (byFile.has(file)) return byFile.get(file);
+    const make = vm.compileFunction('return function (...a) { return fn.apply(this, addLimit(a)); };', ['fn', 'addLimit'], { filename: file });
+    const timed = (fn) => {
+      if (typeof fn !== 'function') return fn;
+      const w = make(fn, addLimit);
+      for (const k of Reflect.ownKeys(fn)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = fn[k]; } catch {} }
+      if (typeof fn.only === 'function') w.only = make(fn.only, addLimit);
+      return w;
+    };
+    const out = timed(real);
+    out.test = timed(real.test); out.it = timed(real.it);
+    byFile.set(file, out);
+    return out;
+  }
+  Object.defineProperty(globalThis, '__tiTimedFor', { value: timedFor });
+  // A hung test can leave a server open, which would keep this file running after its tests finish. Once they
+  // have all finished (this hook runs then), give the file's own clean-up 30 seconds, then end the process.
+  // Node's --test-force-exit does this at once and can lose the last results, so it isn't used.
+  try { real.after(() => { setTimeout(() => process.stdout.write('', () => process.exit()), Number(process.env.TI_TEST_EXIT_GRACE_MS) || 30000).unref(); }); } catch {}
   const load = Module._load;
-  Module._load = function (request) { return request === 'node:test' || request === 'test' ? wrapped : load.apply(this, arguments); };
-  // import ... from 'node:test' goes to a small module that hands out the same timed functions.
+  Module._load = function (request, parent) {
+    if ((request === 'node:test' || request === 'test') && parent && parent.filename) return timedFor(parent.filename);
+    return load.apply(this, arguments);
+  };
+  // import ... from 'node:test' goes to a small module that hands out the importing file's timed functions.
   if (typeof Module.registerHooks === 'function') {
     const names = Object.keys(real).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== 'default');
-    const src = 'const t = globalThis.__tiTimedTest; export default t; ' + names.map((k) => 'export const ' + k + ' = t[' + JSON.stringify(k) + '];').join(' ');
-    const url = 'data:text/javascript,' + encodeURIComponent(src);
-    try { Module.registerHooks({ resolve(spec, ctx, next) { return (spec === 'node:test' || spec === 'test') && !String(ctx.parentURL || '').startsWith('data:') ? { url, shortCircuit: true, format: 'module' } : next(spec, ctx); } }); } catch {}
+    try {
+      Module.registerHooks({ resolve(spec, ctx, next) {
+        if ((spec !== 'node:test' && spec !== 'test') || !String(ctx.parentURL || '').startsWith('file:')) return next(spec, ctx);
+        const file = url.fileURLToPath(ctx.parentURL);
+        const src = 'const t = globalThis.__tiTimedFor(' + JSON.stringify(file) + '); export default t; ' + names.map((k) => 'export const ' + k + ' = t[' + JSON.stringify(k) + '];').join(' ');
+        return { url: 'data:text/javascript,' + encodeURIComponent(src), shortCircuit: true, format: 'module' };
+      } });
+    } catch {}
   }
 })();
 `;
@@ -386,19 +416,50 @@ const DRY_RUN_GUARD = String.raw`'use strict';
     }
   }
   const lstat = fs.lstatSync;
+  const stat = fs.statSync;
+  const readdir = fs.readdirSync;
   // Calls that create, change or remove files, so a missing file still counts.
   const WRITES = /^(?:write|append|mkdir|mkdtemp|copyFile|cp|rename|link|symlink|createWriteStream|rm|rmdir|unlink|truncate|chmod|lchmod|chown|lchown|utimes|lutimes)/;
   const writes = (name, args) => WRITES.test(name) || (/^open/.test(name) && !(args[1] == null || args[1] === 'r' || args[1] === 'rs' || args[1] === 'sr' || args[1] === fs.constants.O_RDONLY));
-  function blocked(p, write) {
+  // A folder that holds the repo or the tool's copies: removing, moving, copying or locking it reaches the real code.
+  const DESTROYS = /^(?:rm|rmdir|rename|cp|chmod|lchmod|chown|lchown)(?:Sync)?$/;
+  const contains = (n, x) => x === n || x.startsWith(n === '/' ? '/' : n + '/');
+  const prefixDirs = denyPrefix.map((p) => p.slice(0, p.lastIndexOf('/')) || '/');
+  const holdsDenied = (n) => deny.some((d) => contains(n, d)) || prefixDirs.some((d) => contains(n, d));
+  const inDenied = (n) => deny.some((d) => under(n, d)) || denyPrefix.some((d) => n.startsWith(d));
+  const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n);
+  // mode: 'read', 'write', 'destroy' (remove, move or copy over), or 'tree' (a recursive copy: everything under the path is read).
+  function blocked(p, mode) {
     const s = toPath(p);
     if (s == null || s.includes('\0')) return false;
     const r = resolved(s); const n = norm(r);
-    if (allow.some((a) => under(n, a) || a.startsWith(n + '/'))) return false; // the stub copy, or a folder above it
+    const inAllowed = allow.some((a) => under(n, a));
+    if ((mode === 'tree' || mode === 'destroy') && !inAllowed && holdsDenied(n)) return true;
+    if (mode === 'tree') return treeBlocked(r);
+    if (inAllowed) return false;
+    if (mode === 'read' && allow.some((a) => a.startsWith(n + '/'))) return false; // a folder above the stub copy
     // Installed packages can be read, never changed: they're shared with the real checkout and the real run.
-    if (!write && (n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n)) return false;
-    if (!deny.some((d) => under(n, d)) && !denyPrefix.some((d) => n.startsWith(d))) return false;
-    if (write) return true;
+    if (mode === 'read' && isPackage(n)) return false;
+    if (!inDenied(n)) return false;
+    if (mode !== 'read') return true;
     try { lstat(r); return true; } catch { return false; } // nothing there to read
+  }
+  // Node copies a folder's contents without coming back through these checks, so look at everything first,
+  // following links. Installed packages aren't walked: they can be read anyway.
+  function treeBlocked(top) {
+    const stack = [top]; const seen = new Set(); let count = 0;
+    while (stack.length) {
+      const cur = stack.pop();
+      let real; try { real = realpath(cur); } catch { continue; }
+      const n = norm(real);
+      if (seen.has(n)) continue; seen.add(n);
+      if (++count > 100000) return true;
+      if (isPackage(n) && !allow.some((a) => under(n, a))) continue;
+      if (blocked(real, 'read')) return true;
+      let st; try { st = stat(real); } catch { continue; }
+      if (st.isDirectory()) { let names = []; try { names = readdir(real); } catch {} for (const e of names) stack.push(path.join(real, e)); }
+    }
+    return false;
   }
   const refusal = (what, p) => Object.assign(new Error('EACCES: test-integrity audit dry run: ' + what + " can't open " + String(toPath(p) ?? p) + '. The audited code stays hidden while you write tests; use temporary folders for test data, and nothing that starts programs.'), { code: 'EACCES', errno: -13, syscall: what, path: String(toPath(p) ?? p) });
   const TWO = /^(?:copyFile|cp|rename|link|symlink)(?:Sync)?$/;
@@ -407,8 +468,9 @@ const DRY_RUN_GUARD = String.raw`'use strict';
       const orig = obj[name];
       if (typeof orig !== 'function' || /^[A-Z]/.test(name)) continue;
       const w = function (...args) {
-        const wr = writes(name, args);
-        const bad = blocked(args[0], wr) ? args[0] : TWO.test(name) && blocked(args[1], true) ? args[1] : null;
+        const recursive = /^cp(?:Sync)?$/.test(name) && args.slice(2).some((o) => o !== null && typeof o === 'object' && o.recursive);
+        const mode = recursive ? 'tree' : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
+        const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], DESTROYS.test(name) ? 'destroy' : 'write') ? args[1] : null;
         if (bad != null) {
           if (name === 'existsSync') return false;
           if (name === 'exists') { if (typeof args[1] === 'function') args[1](false); return; }
@@ -416,7 +478,7 @@ const DRY_RUN_GUARD = String.raw`'use strict';
         }
         return new.target ? Reflect.construct(orig, args, new.target) : orig.apply(this, args);
       };
-      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], false)) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
+      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'read')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
       Object.defineProperty(w, 'name', { value: name });
       try { obj[name] = w; } catch {}
     }
@@ -426,9 +488,9 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   try { Module.syncBuiltinESMExports(); } catch {}
   // Loading the real code through a package that takes a path (require(computed), import(computed)).
   const resolve = Module._resolveFilename;
-  Module._resolveFilename = function (...a) { const f = resolve.apply(this, a); if (typeof f === 'string' && path.isAbsolute(f) && blocked(f, false)) throw refusal('require', f); return f; };
+  Module._resolveFilename = function (...a) { const f = resolve.apply(this, a); if (typeof f === 'string' && path.isAbsolute(f) && blocked(f, 'read')) throw refusal('require', f); return f; };
   if (typeof Module.registerHooks === 'function') {
-    try { Module.registerHooks({ resolve(spec, ctx, next) { const r = next(spec, ctx); if (r && typeof r.url === 'string' && r.url.startsWith('file:') && blocked(new URL(r.url), false)) throw refusal('import', r.url); return r; } }); } catch {}
+    try { Module.registerHooks({ resolve(spec, ctx, next) { const r = next(spec, ctx); if (r && typeof r.url === 'string' && r.url.startsWith('file:') && blocked(new URL(r.url), 'read')) throw refusal('import', r.url); return r; } }); } catch {}
   }
   const binding = process.binding;
   if (typeof binding === 'function') process.binding = function (n) { if (/^(?:fs|fs_dir|fs_event_wrap|natives|spawn_sync|process_wrap|pipe_wrap|contextify|module_wrap|wasi)$/.test(String(n))) throw refusal('process.binding', n); return binding.call(this, n); };
@@ -498,9 +560,7 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   }
   if (opts.guard) { const g = dryRunGuardEnv(root, cwd, tmp); preload.push(g.guard); env.TI_GUARD = g.TI_GUARD; }
   if (preload.length) env.NODE_OPTIONS = [process.env.NODE_OPTIONS, ...preload.map((p) => `--require ${JSON.stringify(p)}`)].filter(Boolean).join(' ');
-  let cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
-  // And a test that leaves a server open would keep its file running after the tests finish.
-  if (reporter && !/--test-force-exit/.test(cmd)) cmd = cmd.replace(/(\bnode(?:\.exe)?\s(?:[^|;&]*?\s)?)--test(?=\s|$)/, '$1--test --test-force-exit');
+  const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
   const r = runShell(root, cmd, { cwd, env });
   const json = readJSON(outFile, null);
   try { fs.rmSync(outFile, { force: true }); } catch {}
