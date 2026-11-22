@@ -427,7 +427,8 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   const prefixDirs = denyPrefix.map((p) => p.slice(0, p.lastIndexOf('/')) || '/');
   const holdsDenied = (n) => deny.some((d) => contains(n, d)) || prefixDirs.some((d) => contains(n, d));
   const inDenied = (n) => deny.some((d) => under(n, d)) || denyPrefix.some((d) => n.startsWith(d));
-  const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n);
+  // Build caches inside node_modules (.vite, .vitest, .cache) can hold compiled copies of the app code: not packages.
+  const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.(?:vite|vitest|cache)(?:\/|$)/.test(n);
   // mode: 'read', 'write', 'destroy' (remove, move or copy over), or 'tree' (a recursive copy: everything under the path is read).
   function blocked(p, mode) {
     const s = toPath(p);
