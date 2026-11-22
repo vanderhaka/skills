@@ -469,8 +469,11 @@ const DRY_RUN_GUARD = String.raw`'use strict';
       if (typeof orig !== 'function' || /^[A-Z]/.test(name)) continue;
       const w = function (...args) {
         const recursive = /^cp(?:Sync)?$/.test(name) && args.slice(2).some((o) => o !== null && typeof o === 'object' && o.recursive);
-        const mode = recursive ? 'tree' : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
-        const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], DESTROYS.test(name) ? 'destroy' : 'write') ? args[1] : null;
+        // Copying only reads its source; a hard link shares the file, so writing through it would change the source.
+        const mode = /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
+          : /^link(?:Sync)?$/.test(name) ? 'write' : /^symlink(?:Sync)?$/.test(name) ? 'read'
+          : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
+        const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], /^(?:cp|rename)(?:Sync)?$/.test(name) ? 'destroy' : 'write') ? args[1] : null;
         if (bad != null) {
           if (name === 'existsSync') return false;
           if (name === 'exists') { if (typeof args[1] === 'function') args[1](false); return; }
