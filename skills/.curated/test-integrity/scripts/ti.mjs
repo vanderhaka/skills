@@ -71,6 +71,17 @@ function requireRoot() {
 
 // ---------- globs ----------
 
+// "a/**, b/{x,y}.js" -> ['a/**', 'b/{x,y}.js']: commas and spaces separate globs, except inside braces.
+function splitGlobs(text) {
+  const out = []; let cur = ''; let depth = 0;
+  for (const ch of typeof text === 'string' ? text : '') {
+    if (ch === '{') depth++; else if (ch === '}') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === ',' || /\s/.test(ch))) { if (cur) out.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 function globToRegex(glob) {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
@@ -81,7 +92,7 @@ function globToRegex(glob) {
         if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
       } else re += '[^/]*';
     } else if (c === '?') re += '[^/]';
-    else if (c === '{') {
+    else if (c === '{' && glob.indexOf('}', i) > i) {
       const end = glob.indexOf('}', i);
       re += '(?:' + glob.slice(i + 1, end).split(',').map((s) => s.replace(/[.+^$()|[\]\\]/g, '\\$&')).join('|') + ')';
       i = end;
@@ -619,7 +630,7 @@ Final message: a rule → test names table, and which tests fail now and why.
 - Learn how to call it from the interface sheet: \`.test-integrity/tmp/interface/\` (names, types, and which modules each file imports, so you know what to mock). Regenerate it with \`node .test-integrity/ti.mjs interface\`.
 - Expected values come only from the rules. If a type and a rule disagree (say the type allows days 3 | 7 and the rule says 3, 7 and 14), test the rule.
 - You can't run tests against the real code. Try them with \`node .test-integrity/ti.mjs audit-try\`, which swaps the audited code for stubs that throw. Every test should fail there. One that passes doesn't touch the audited code: rework it.
-- Write only \`*.test.*\` or \`*.spec.*\` files, with any shared helpers inside them. No snapshots, no reading files (fs), no commands, no imports built from strings. The hook and CI refuse them.
+- Write only \`*.test.*\` or \`*.spec.*\` files, with any shared helpers inside them. Temporary files for test data are fine. No snapshots, no reading the audited code's files, no commands, no imports built from strings. The hook and CI refuse them.
 - Write every test title as plain text. \`audit-try\` only shows titles it can find written in your files, so \`it.each\` titles with \`%s\` are counted but not listed. Shared setup can go in functions in the same file.
 - The real results come when the tests are locked (\`ti freeze\`). A failing test then is a finding, not something to fix.
 `,
@@ -1235,7 +1246,7 @@ function auditTestProblems(text, audit, file = null) {
   const code = maskCode(text); // comments and string contents blanked out, for the checks that look at code
   // Ways around the rules below: running code built from strings, or loading modules by computed names.
   if (/\beval\s*\(|\bnew\s+Function\b|(?<![\w$.])Function\s*\(|\bprocess\s*\.\s*binding\b|\bprocess\s*\[|\bcreateRequire\b|\bgetBuiltinModule\b|\b__vite_ssr_\w*|\b__vitest_\w*|\bReflect\s*\.\s*(?:get|apply|construct)\s*\(\s*(?:globalThis|global|process|self)\b|\bmodule\s*\.\s*constructor\b|\bprocess\s*\.\s*(?:mainModule|dlopen)\b|\b(?:globalThis|global|self)\s*\[/.test(code) || computedSpecifier(text, code)) out.push('it builds code or module names at runtime (eval, Function, computed import/require). Audit tests must use plain imports.');
-  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:fs|fs\/promises|child_process|worker_threads|vm|v8|inspector|module|cluster|process)['"`]/.test(text)) out.push('audit tests can\'t read files, run commands or load code by hand (fs, child_process, vm and similar). Put test data in the test itself.');
+  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:child_process|worker_threads|vm|v8|inspector|module|cluster|process)['"`]/.test(text)) out.push('audit tests can\'t run commands or load code by hand (child_process, vm, worker_threads and similar).');
   for (const m of text.matchAll(SPECIFIER_RE)) {
     const spec = m[2];
     if (/^(?:\/|file:|[A-Za-z]:[\\/]|\\)/.test(spec)) { out.push(`it imports by absolute path (${spec.slice(0, 60)}). Import the code the way the app does.`); break; }
@@ -1327,13 +1338,13 @@ function cmdStart(args) {
   const risk = args.risk === 'low' ? 'low' : 'high';
   let audit = null;
   if (args.audit) {
-    const area = (typeof args.area === 'string' ? args.area : '').split(/[,\s]+/).filter(Boolean);
+    const area = splitGlobs(args.area);
     if (!area.length) die('an audit needs --area "<globs>" naming the code to check, e.g. --area "lib/invoices/**"');
     audit = { area, ...computeSealed(root, loadConfig(root), area) };
     if (!audit.code.length) die(`no app code matches --area ${area.join(' ')}`);
     // Existing tests that exercise the code indirectly (through the server, say) describe today's behaviour too.
     // --seal-tests names more of them to hide.
-    const extra = (typeof args['seal-tests'] === 'string' ? args['seal-tests'] : '').split(/[,\s]+/).filter(Boolean);
+    const extra = splitGlobs(args['seal-tests']);
     if (extra.length) {
       const m = makeMatcher(extra);
       const more = listTrackedAndNew(root).filter((f) => m(f) && TEST_FILE_RE.test(f));
@@ -2434,10 +2445,25 @@ function auditBlindVerdict(payload, root, cwd, audit, role) {
   return null;
 }
 
+// Would the shell run a substitution here? Reads quotes the way the shell does: nothing runs inside single
+// quotes, a backslash escapes the next character outside them, and backticks or $( run inside double quotes.
+function liveSubstitution(cmd) {
+  let q = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (q === '"') { if (c === '"') { q = null; continue; } }
+    else if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '`' || ((c === '$' || c === '<' || c === '>') && cmd[i + 1] === '(')) return true;
+  }
+  return false;
+}
+
 // Blind roles get a few shell commands: listing names, git history without code, and the tool itself.
 // Reading files goes through the Read and Grep tools, which check what they would show.
 function auditBashVerdict(cmd, root, cwd, audit, role = 'tests') {
-  if (/\$\(|`|<\(|>\(/.test(cmd)) return 'command substitution can read anything. Use plain commands.';
+  if (liveSubstitution(cmd)) return 'command substitution can read anything. Use plain commands.';
   const unquoted = cmd.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '');
   if (/\\/.test(unquoted)) return 'backslashes outside quotes can hide a path. Use plain commands.';
   if (/\$/.test(unquoted) || /"[^"]*\$/.test(cmd)) return 'variables can point anywhere. Spell paths out.';

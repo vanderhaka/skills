@@ -22,7 +22,7 @@ Keep the people who decide what "right" means away from the code. Only show them
    - No agent can write the run's `audit.json`, `audit-results.json` or `meta.json`.
 4. **Test content rules**, for tests written during an audit. Checked when a test is written, by `audit-try`, at freeze, and in CI:
    - No snapshots, because a first run would record today's behaviour as correct.
-   - No `fs`, `child_process`, `vm` and similar modules, no `?raw`/`?url` imports, no `import.meta.glob`.
+   - No `child_process`, `vm`, workers and similar modules, no `?raw`/`?url` imports, no `import.meta.glob`. `fs` is allowed for temporary test data (server tests often need a copy of a data file). The dry run only exposes stand-ins and shows only plain titles and pass/fail, and naming an audited file is still refused.
    - No code or module names built at run time: `eval`, `Function`, `require`/`import()`/`vi.mock()` with anything but one plain string, `createRequire`, `process.binding`, `process.getBuiltinModule`, vitest's internal import functions, computed access to globals.
    - Test and describe titles are plain strings, because titles are the dry run's only output.
    - No absolute imports or imports from outside the repo, and no sealed file path outside an import.
