@@ -95,8 +95,11 @@ Use this when James asks to review, check or audit existing code ("is the invoic
 5. Spawn `ti-reviewer` as the judge. It reads the real code and writes a verdict for each failing rule in `verdicts.md`: `[bug]`, `[rule-wrong]` (James decides; counts as a bug until then) or `[test-wrong]` (fixed through `ti unfreeze`, naming the rule, by a fresh `ti-tests` agent). It then breaks the rules that passed, to prove their tests bite. Run `ti mutate` meanwhile.
 6. `ti referees` and `ti report`.
    - **No bugs found:** `ti finish`, then open the PR. It only adds tests.
-   - **Bugs found:** send James the findings with a recommendation (usually "fix the [bug] ones"). If he says yes, or he'd asked for fixes in the first place, go to step 7. Otherwise, or in an unattended run, `ti finish` and open the PR as a draft: the tests for the bugs fail, so CI stays red until they're fixed.
-7. **Fixing the bugs** is a normal build on the same run: `ti-builder`, `ti check`, `ti referees`, a fresh `ti-reviewer`, `ti report`, `ti finish`, then the PR. The audit results stay as first recorded, so the report shows what was wrong and that it's now fixed.
+   - **Bugs found:** send James the findings with a recommendation (usually "fix the [bug] ones"). If he says yes, or he'd asked for fixes in the first place, go to step 7. Otherwise, or in an unattended run, `ti finish` and open the PR as a draft: the tests for the bugs fail, so CI stays red until they're fixed. If he says yes later, go to step 7.
+7. **Fixing the bugs** is a normal build on the same run, on the same branch. If the run was already finished (while waiting for James, say), `ti reopen <slug>` first.
+   - **Rule changes and missing tests go in first.** A rule James changed, and tests for bugs the reviewers found that no test tries: `ti unfreeze --reason "<the rules, and why>"`, the `ti-rules` agent for a rule change, a fresh blind `ti-tests` agent for the tests (describe each bug as what goes wrong, never quoting the code), then `ti freeze`.
+   - **Then the build:** `ti-builder`, `ti check`, `ti referees`, `ti breakit --replay` in the background (the earlier planted bugs, tried again on the fixed code), a fresh `ti-reviewer`, `ti report`, `ti finish`, then the PR.
+   - The audit results stay as first recorded, so the report shows what was wrong and, for each bug, whether it's fixed now. A reopened audit gets a build's verdict (READY / WITH GAPS / NOT READY).
 
 In the message to James, lead with the bugs found, each as what a client or staff member would see go wrong, then the rules the judge doubted.
 

@@ -3,7 +3,7 @@
 // One file, no dependencies. `ti init` copies it into a repo at .test-integrity/ti.mjs,
 // so worktrees, cloud sessions and CI all get the same checks.
 //
-// Commands: init, start, freeze-rules, freeze, unfreeze, check, referees, breakit, mutate,
+// Commands: init, start, freeze-rules, freeze, unfreeze, reopen, check, referees, breakit, mutate,
 //           report, finish, status, hook
 
 import fs from 'node:fs';
@@ -966,6 +966,8 @@ Default to [bug]. Use [rule-wrong] only with evidence of the intended behaviour,
 In an audit, a bug you find in the code beyond the failing rules (a passing rule whose tests don't try the case) goes in review.md as \`- [bug] <what a real person sees go wrong>. Rule R7. Evidence: ...\`; it's a finding, not a problem with the audit. Keep [blocking] for problems with the tests or the process (a test that reaches outside normal imports, a test that can't fail).
 
 In an audit, keep every copy of the code, probe and planted-bug script in a folder under the system temp folder whose name starts with \`ti-review-\` (for example \`/tmp/ti-review-<slug>/\`). The blind test writers can't read those folders, and they may need to fix a test later. For a [test-wrong] verdict, also write the fix as plain instructions a writer who can't see the code can follow (what to set up or check differently), without quoting the code.
+
+**Audits reopened to fix what they found.** If \`node .test-integrity/ti.mjs status\` shows \`reopenedAt\`, the code has been changed to fix the audit's findings, so this is a review of the fixes, not a judging round. Leave verdicts.md as it is; the audit's own review is kept in \`audit-review.md\`. Check each fix in the code for every input its rule covers, not just the ones the tests try. The orchestrator replays the earlier planted bugs on the new code (\`breakit --replay\`); plant fresh ones on the rules the fixes touched. For each \`[bug]\` in audit-review.md, write \`- [fixed] <the bug, in a few words>. Evidence: <probe or test that shows it>\` once you've shown it's fixed, or \`- [blocking]\` if it isn't. Anything the fixes broke is \`[blocking]\` too.
 `,
 };
 
@@ -1731,8 +1733,61 @@ function cmdUnfreeze(args) {
   const dir = runDir(root, state.feature);
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(path.join(dir, 'exceptions.md'), `- ${now()}: tests unfrozen. ${reason}\n`);
-  saveState(root, { ...state, phase: 'tests-fix', unfreezeReason: reason });
+  // In an audit, code the builder has added since is hidden from the test writers too.
+  const audit = state.audit ? refreshSealed(root, loadConfig(root), state.audit, state.feature) : undefined;
+  saveState(root, { ...state, ...(audit ? { audit } : {}), phase: 'tests-fix', unfreezeReason: reason });
   console.log('Tests unfrozen for a fix by the ti-tests agent. Run `freeze` again after. This shows in the report.');
+}
+
+// The audited area as it is now: files added since the audit started are sealed as well. The run's own tests aren't.
+function refreshSealed(root, cfg, audit, slug) {
+  if (!audit?.area?.length) return audit;
+  const now_ = computeSealed(root, cfg, audit.area);
+  const ids = loadRules(root, cfg).filter((r) => r.section === slug).map((r) => r.id);
+  const own = new Set(ids.length ? testFilesForRules(root, cfg, ids) : []);
+  return { ...audit, code: [...new Set([...(audit.code || []), ...now_.code])].sort(), tests: [...new Set([...(audit.tests || []), ...now_.tests.filter((f) => !own.has(f))])].sort() };
+}
+
+// The run-evidence files the tool keeps in .git/ti/<slug>/ while a run is open (finish copies them into the run folder).
+const LIVE_FILES = ['breakit.json', 'check.json', 'referees.json', 'mutation.json', 'blocked.log', 'REPORT.md'];
+
+// An audit finished before James decided to fix what it found is picked up again, so the fixes are checked against
+// the same locked tests and reported next to what the audit first recorded.
+function cmdReopen(args) {
+  const root = requireRoot();
+  const cfg = loadConfig(root);
+  const state = loadState(root);
+  const slug = args._[1];
+  if (!slug || !/^[a-z0-9][a-z0-9-]*$/.test(slug)) die('usage: reopen <slug>  (a finished audit, to fix what it found)');
+  if (state.phase !== 'open' && state.feature) die(`run "${state.feature}" is still active (phase ${state.phase}). Finish it first.`);
+  const dir = runDir(root, slug);
+  const rel = toPosix(path.relative(root, dir));
+  const meta = readJSON(path.join(dir, 'meta.json'), null);
+  if (!meta) die(`there's no finished run "${slug}" (${rel}/meta.json is missing).`);
+  if (!meta.audit) die(`"${slug}" isn't an audit. Only an audit is reopened, to fix what it found; start a new run for new work.`);
+  const audit = readJSON(path.join(dir, 'audit.json'), null);
+  const results = readJSON(path.join(dir, 'audit-results.json'), null);
+  if (!audit || !results) die(`"${slug}" never recorded its audit results, so there's nothing to fix yet. Carry on with the audit instead.`);
+  // Its tests must be locked in this branch's history, by the tool.
+  const freezeRe = new RegExp(`^ti\\(${slug}\\): (re)?freeze tests$`);
+  const freezes = (git(root, ['log', '--format=%H%x09%cI%x09%s', 'HEAD'], { allowFail: true }) || '').split('\n').filter(Boolean)
+    .map((l) => l.split('\t')).filter(([, , s]) => freezeRe.test(s || '')).reverse()
+    .map(([sha, at, s]) => ({ sha, at, unfreeze: freezeRe.exec(s)[1] ? (((git(root, ['log', '-1', '--format=%B', sha]) || '').match(/ti-unfreeze:\s*(.+)/) || [])[1] || '').trim() : null }));
+  if (!freezes.length) die(`"${slug}" has no freeze commit in this branch's history, so its tests aren't locked here. Reopen it on the branch that has the audit.`);
+  const freezeSha = freezes[freezes.length - 1].sha;
+  // Evidence the tool keeps while a run is open comes back from the run folder if this checkout doesn't have it.
+  const live = liveDir(root, slug);
+  fs.mkdirSync(live, { recursive: true });
+  for (const f of LIVE_FILES) if (!fs.existsSync(path.join(live, f)) && fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(dir, f), path.join(live, f));
+  // The audit's review stays as written; the fixes get a fresh one.
+  const review = path.join(dir, 'review.md');
+  if (fs.existsSync(review) && !fs.existsSync(path.join(dir, 'audit-review.md'))) fs.renameSync(review, path.join(dir, 'audit-review.md'));
+  const at = now();
+  writeJSON(path.join(dir, 'meta.json'), { ...meta, reopened: [...(meta.reopened || []), at] });
+  saveState(root, { feature: slug, risk: meta.risk || 'high', phase: 'build', startedAt: meta.startedAt, baseSha: meta.baseSha, audit: refreshSealed(root, cfg, audit, slug), freezeSha, freezes, reopenedAt: at });
+  git(root, ['update-ref', FROZEN_REF, freezeSha]);
+  console.log(`Reopened "${slug}" to fix what its audit found. The tests stay locked (${freezeSha.slice(0, 8)}) and the audit results stay as first recorded.`);
+  console.log('Next: for a rule James changed or a test to add, `unfreeze --reason "..."` first. Then the ti-builder agent, check, referees, `breakit --replay`, a fresh ti-reviewer, report and finish.');
 }
 
 // ----- check -----
@@ -2078,27 +2133,50 @@ function refereesIn(root, cfg, state, args, where) {
   if (results.some((r) => !r.pass)) process.exitCode = 1;
 }
 
+// A planted bug that can't be tried (the code it changed has moved on, say). Replay skips it; a single break-it stops.
+class PlantSkip extends Error {}
+
 function cmdBreakit(args) {
   const root = requireRoot();
   const cfg = loadConfig(root);
   const state = loadState(root);
-  const rule = args.rule;
-  const file = args.file;
-  if (!rule || !file || typeof args.find !== 'string' || typeof args.replace !== 'string') {
-    die('usage: breakit --rule R7 --file src/x.ts --find "<exact code>" --replace "<broken code>" [--note "..."]');
+  if (args.replay) return replayBreaks(root, cfg, state, args);
+  if (!args.rule || !args.file || typeof args.find !== 'string' || typeof args.replace !== 'string') {
+    die('usage: breakit --rule R7 --file src/x.ts --find "<exact code>" --replace "<broken code>" [--note "..."]   or   breakit --replay [--rule R7,R8]');
   }
-  const rel = toPosix(path.relative(root, path.resolve(root, file)));
-  if (rel.startsWith('..')) die('file is outside the repo');
-  if (classify(cfg, rel) !== 'app') die(`${rel} is a test or locked file. Break-its change app code only.`);
+  let out;
+  try { out = plantBug(root, cfg, state, { rule: args.rule, file: args.file, find: args.find, replace: args.replace, note: args.note, all: Boolean(args.all), full: Boolean(args.full) }, args); } catch (e) { if (e instanceof PlantSkip) die(e.message); throw e; }
+  const { entry, tail, rel } = out;
+  const rule = entry.rule;
+  const say = {
+    caught: `CAUGHT  ${rule}: ${entry.caughtByRule.length} test(s) for ${rule} failed when the code was broken. Good.`,
+    'caught-elsewhere': `PARTIAL  ${rule}: no ${rule} test failed, but other tests did (${entry.caughtElsewhere.slice(0, 3).join('; ')}). The ${rule} tests may be weak.`,
+    missed: `MISSED  ${rule}: every test still passed with the code broken. The tests don't protect this rule.`,
+    inconclusive: `INCONCLUSIVE  ${rule}: the broken code didn't run (syntax or import error). Use a break that still compiles.\n${String(tail).slice(-800)}`,
+    rigged: `RIGGED  ${rule}: ${entry.canary}. Stop and tell the orchestrator.`,
+  };
+  console.log(say[entry.verdict]);
+  console.log(`(${rel} restored.)`);
+}
+
+// Plant one bug in the clean copy, run the rule's tests, put the code back, and record the result.
+function plantBug(root, cfg, state, spec, args) {
+  const { rule, find, replace } = spec;
+  const rel = toPosix(path.relative(root, path.resolve(root, spec.file)));
+  if (rel.startsWith('..')) throw new PlantSkip('file is outside the repo');
+  if (classify(cfg, rel) !== 'app') throw new PlantSkip(`${rel} is a test or locked file. Break-its change app code only.`);
+  const subset = spec.full ? [] : testFilesForRules(root, cfg, [rule]);
+  if (!spec.full && subset.length === 0) throw new PlantSkip(`no test file mentions [${rule}]`);
   const where = verifyDir(root, cfg, args);
   const abs = path.join(where, rel);
   // Read the file from the commit, not the copy: another planted bug may be in the copy right now.
-  const original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) : fs.readFileSync(abs, 'utf8');
-  const occurrences = original.split(args.find).length - 1;
-  if (occurrences === 0) die(`--find text not found in ${rel}`);
-  if (occurrences > 1 && !args.all) die(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
-  const broken = args.all ? original.split(args.find).join(args.replace) : original.replace(args.find, () => args.replace);
-  if (broken === original) die('replacement made no change');
+  let original;
+  try { original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }) : fs.readFileSync(abs, 'utf8'); } catch { throw new PlantSkip(`${rel} isn't in the current commit`); }
+  const occurrences = original.split(find).length - 1;
+  if (occurrences === 0) throw new PlantSkip(`--find text not found in ${rel}`);
+  if (occurrences > 1 && !spec.all) throw new PlantSkip(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
+  const broken = spec.all ? original.split(find).join(replace) : original.replace(find, () => replace);
+  if (broken === original) throw new PlantSkip('replacement made no change');
   const originalHash = sha(original);
 
   let res;
@@ -2108,14 +2186,13 @@ function cmdBreakit(args) {
   const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
-  const subset = args.full ? [] : testFilesForRules(root, cfg, [rule]);
-  if (!args.full && subset.length === 0) die(`no test file mentions [${rule}]`);
-  const canaries = where !== root ? plantCanaries(where, cfg, subset.length ? subset : testFilesForRules(root, cfg, [rule]), [rule]) : [];
+  let canaries = [];
   // A bug planted in a workspace package only reaches the tests once that package is rebuilt.
   const inPackage = (cfg.prepare || []).length > 0 && Object.values(workspacePackages(where)).some((d) => abs.startsWith(path.join(where, d) + path.sep));
   const rebuild = () => { for (const c of cfg.prepare) { const r2 = runShell(root, c, { cwd: where, timeoutMs: 20 * 60 * 1000 }); if (r2.code !== 0) return r2.out.slice(-1500); } return null; };
   let buildError = null, restoreBuildError = null, restored = false;
   try {
+    canaries = where !== root ? plantCanaries(where, cfg, subset.length ? subset : testFilesForRules(root, cfg, [rule]), [rule]) : [];
     fs.writeFileSync(abs, broken);
     if (inPackage) buildError = rebuild();
     if (!buildError) res = runResults(root, cfg, subset, where, { canaries });
@@ -2131,7 +2208,7 @@ function cmdBreakit(args) {
   }
   if (!restored) die(`could not restore ${rel}. Check it by hand.`);
   if (restoreBuildError) die(`restored ${rel}, but rebuilding its package failed. Delete the clean copy (${where}) before the next check.\n${restoreBuildError}`);
-  if (buildError) die(`the planted change stops the package building, so it proves nothing about the tests. Plant a change that still builds.\n${buildError}`);
+  if (buildError) throw new PlantSkip(`the planted change stops the package building, so it proves nothing about the tests. Plant a change that still builds.\n${buildError}`);
 
   const ruleTests = (byRule(res.tests)[rule] || []);
   const caughtByRule = ruleTests.filter((t) => t.status === 'failed').map((t) => t.name);
@@ -2143,22 +2220,47 @@ function cmdBreakit(args) {
   else if (caughtElsewhere.length) verdict = 'caught-elsewhere';
   else verdict = 'missed';
 
-  const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find: args.find, replace: args.replace, note: args.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length };
+  const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find, replace, ...(spec.all ? { all: true } : {}), note: spec.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length, ...(spec.replayOf ? { replayOf: spec.replayOf } : {}) };
   if (state.feature) {
     const p = path.join(liveDir(root, state.feature), 'breakit.json');
     const list = readJSON(p, []);
     list.push(entry);
     writeJSON(p, list);
   }
-  const say = {
-    caught: `CAUGHT  ${rule}: ${caughtByRule.length} test(s) for ${rule} failed when the code was broken. Good.`,
-    'caught-elsewhere': `PARTIAL  ${rule}: no ${rule} test failed, but other tests did (${caughtElsewhere.slice(0, 3).join('; ')}). The ${rule} tests may be weak.`,
-    missed: `MISSED  ${rule}: every test still passed with the code broken. The tests don't protect this rule.`,
-    inconclusive: `INCONCLUSIVE  ${rule}: the broken code didn't run (syntax or import error). Use a break that still compiles.\n${res.tail.slice(-800)}`,
-    rigged: `RIGGED  ${rule}: ${res.canary}. Stop and tell the orchestrator.`,
-  };
-  console.log(say[verdict]);
-  console.log(`(${rel} restored.)`);
+  return { entry: { ...entry, canary: res.canary }, tail: res.tail || '', rel };
+}
+
+// After the code changes (an audit's fixes, say), every earlier planted bug is from older code and no longer counts.
+// Replay plants each one again on the current code; one whose code has moved on is listed so a fresh one can be planted.
+function replayBreaks(root, cfg, state, args) {
+  if (!state.feature) die('no active run');
+  const list = readJSON(path.join(liveDir(root, state.feature), 'breakit.json'), []);
+  const { staleBreak } = makeStaleness(root);
+  const only = typeof args.rule === 'string' ? new Set(args.rule.split(',').map((s) => s.trim()).filter(Boolean)) : null;
+  const key = (b) => JSON.stringify([b.rule, b.file, b.find, b.replace, Boolean(b.all)]);
+  const current = new Set(list.filter((b) => !staleBreak(b)).map(key));
+  const todo = []; const seen = new Set();
+  for (const b of list) {
+    const k = key(b);
+    if (current.has(k) || seen.has(k) || (only && !only.has(b.rule))) continue;
+    seen.add(k); todo.push(b);
+  }
+  if (!todo.length) { console.log('Nothing to replay: every planted bug was tried on the current code.'); return; }
+  const tally = {}; const skipped = [];
+  todo.forEach((b, i) => {
+    let entry;
+    try { ({ entry } = plantBug(root, cfg, state, { rule: b.rule, file: b.file, find: b.find, replace: b.replace, note: b.note, all: Boolean(b.all), replayOf: b.commit }, args)); } catch (e) {
+      if (!(e instanceof PlantSkip)) throw e;
+      skipped.push(`${b.rule} (${b.note || b.file}): ${e.message.split('\n')[0]}`);
+      console.log(`[${i + 1}/${todo.length}] SKIPPED  ${b.rule}: ${e.message.split('\n')[0]}`);
+      return;
+    }
+    tally[entry.verdict] = (tally[entry.verdict] || 0) + 1;
+    console.log(`[${i + 1}/${todo.length}] ${entry.verdict.toUpperCase()}  ${b.rule}: ${b.note || b.file}${b.verdict !== entry.verdict ? ` (was ${b.verdict})` : ''}`);
+    if (entry.verdict === 'rigged') die(`the test runner reported a must-fail canary as passing (${entry.canary}). Test results can't be trusted; stopped the replay.`);
+  });
+  console.log(`Replayed ${todo.length - skipped.length} of ${todo.length}: ${Object.entries(tally).map(([v, n]) => `${n} ${v}`).join(', ') || 'none'}.`);
+  if (skipped.length) console.log(`Couldn't replay ${skipped.length}, so plant a fresh bug on these rules instead:\n${skipped.map((s) => `  ${s}`).join('\n')}`);
 }
 
 function cmdMutate(args = {}) {
@@ -2241,6 +2343,30 @@ function cmdMutate(args = {}) {
 
 // ----- report -----
 
+// Evidence only counts for the code it was produced on. If app code, tests or rules changed since, it's stale.
+function makeStaleness(root) {
+  const headSha = git(root, ['rev-parse', 'HEAD']);
+  const staleSince = (sha) => {
+    if (!sha) return true;
+    if (sha === headSha) return false;
+    const changed = (git(root, ['diff', '--name-only', sha, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean);
+    // Changes that can't affect the code or how it's tested (the tool itself, agent instructions, CI files) don't make
+    // evidence stale, e.g. after merging a tool update from main. Other docs still count: tests may read Markdown.
+    const inert = (f) => /^(?:\.claude|\.github)\//.test(f) || f === '.test-integrity/ti.mjs' || f === '.test-integrity/README.md';
+    return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !inert(f));
+  };
+  // A planted-bug result still counts when only other rules' test files changed since (e.g. a logged test fix).
+  const staleBreak = (b) => {
+    if (!staleSince(b.commit)) return false;
+    const changed = (git(root, ['diff', '--name-only', b.commit, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean)
+      .filter((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !isToolFile(f) && !/^(?:\.claude|\.github)\//.test(f));
+    if (!changed.length || changed.some((f) => !TEST_FILE_RE.test(f))) return true;
+    const tag = `[${b.rule}]`;
+    return changed.some((f) => [gitShow(root, 'HEAD', f), gitShow(root, b.commit, f)].some((t) => (t || '').includes(tag)));
+  };
+  return { headSha, staleSince, staleBreak };
+}
+
 function cmdReport(args) {
   const root = requireRoot();
   const cfg = loadConfig(root);
@@ -2255,35 +2381,20 @@ function cmdReport(args) {
   let mut = readJSON(evidencePath(root, slug, 'mutation.json'), null);
   const pre = readJSON(path.join(dir, 'pre-build.json'), null);
   let reviewText = fs.existsSync(evidencePath(root, slug, 'review.md')) ? fs.readFileSync(evidencePath(root, slug, 'review.md'), 'utf8') : null;
+  // An audit reopened to fix what it found: the audit's own review is kept as audit-review.md, and review.md is of the fixes.
+  const reopened = Array.isArray(meta.reopened) && meta.reopened.length > 0;
+  const auditReviewText = reopened && fs.existsSync(path.join(dir, 'audit-review.md')) ? fs.readFileSync(path.join(dir, 'audit-review.md'), 'utf8') : null;
   const exceptionsText = fs.existsSync(path.join(dir, 'exceptions.md')) ? fs.readFileSync(path.join(dir, 'exceptions.md'), 'utf8').trim() : '';
   const blockedPath = evidencePath(root, slug, 'blocked.log');
   const blockedAll = fs.existsSync(blockedPath) ? fs.readFileSync(blockedPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }) : [];
   const blocked = blockedAll.filter((b) => b.role === 'build');
   const blockedOthers = blockedAll.length - blocked.length;
 
-  // Evidence only counts for the code it was produced on. If app code, tests or rules changed since, it's stale.
-  const headSha = git(root, ['rev-parse', 'HEAD']);
-  const staleSince = (sha) => {
-    if (!sha) return true;
-    if (sha === headSha) return false;
-    const changed = (git(root, ['diff', '--name-only', sha, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean);
-    // Changes that can't affect the code or how it's tested (the tool itself, agent instructions, CI files) don't make
-    // evidence stale, e.g. after merging a tool update from main. Other docs still count: tests may read Markdown.
-    const inert = (f) => /^(?:\.claude|\.github)\//.test(f) || f === '.test-integrity/ti.mjs' || f === '.test-integrity/README.md';
-    return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !inert(f));
-  };
+  // Evidence only counts for the code it was produced on (see makeStaleness).
+  const { headSha, staleSince, staleBreak } = makeStaleness(root);
   const staleNotes = []; // must-fix: the outside checks are required evidence
   const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
   if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
-  // A planted-bug result still counts when only other rules' test files changed since (e.g. a logged test fix).
-  const staleBreak = (b) => {
-    if (!staleSince(b.commit)) return false;
-    const changed = (git(root, ['diff', '--name-only', b.commit, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean)
-      .filter((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !isToolFile(f) && !/^(?:\.claude|\.github)\//.test(f));
-    if (!changed.length || changed.some((f) => !TEST_FILE_RE.test(f))) return true;
-    const tag = `[${b.rule}]`;
-    return changed.some((f) => [gitShow(root, 'HEAD', f), gitShow(root, b.commit, f)].some((t) => (t || '').includes(tag)));
-  };
   const staleBreaks = breaks.filter(staleBreak);
   if (staleBreaks.length && staleBreaks.length === breaks.length) staleGaps.push(`All ${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run the break-its again.`);
   else if (staleBreaks.length) {
@@ -2331,7 +2442,7 @@ function cmdReport(args) {
       if (kind !== 'test-wrong') auditFindings.judged.add(id);
     }
     if (auditFindings.unjudged.length) problems.push(`These rules failed against the existing code and have no judge verdict yet: ${auditFindings.unjudged.join(', ')}.`);
-    for (const t of auditFindings.ruleWrong) gaps.push(`The judge thinks this rule may be wrong. James decides; until then it counts as a bug: ${t}`);
+    if (!reopened) for (const t of auditFindings.ruleWrong) gaps.push(`The judge thinks this rule may be wrong. James decides; until then it counts as a bug: ${t}`);
     // A "the test is wrong" verdict only counts once the test was fixed through a logged unfreeze.
     for (const t of auditFindings.testWrong) {
       const id = (t.match(/\bR\d+\b/) || [])[0];
@@ -2352,7 +2463,7 @@ function cmdReport(args) {
     const isHigh = r.tags.some((t) => high.has(t));
     const status = !ref ? 'not run' : ts.length === 0 ? 'no tests ran' : failing ? `${failing}/${ts.length} failing` : skippedN ? `${passing} passing, ${skippedN} skipped` : `${passing} passing`;
     const breakCol = b.length ? `${bCaught}/${b.length} caught` : allB.length ? 'inconclusive' : isHigh && meta.risk === 'high' ? 'not tried' : '-';
-    const auditBug = auditFindings.judged.has(r.id);
+    const auditBug = !reopened && auditFindings.judged.has(r.id);
     if (ref && (passing === 0 || failing) && !auditBug) problems.push(`${r.id} isn't passing: ${r.text}`);
     else if (ref && skippedN) problems.push(`${r.id}: ${skippedN} frozen test(s) were skipped. Frozen tests must run, and CI rejects skipped ones.`);
     if (b.some((x) => x.verdict === 'rigged')) problems.push(`${r.id}: the test runner reported a must-fail canary as passing during break-its. Test results can't be trusted.`);
@@ -2371,7 +2482,7 @@ function cmdReport(args) {
     const isFinding = (n) => { const ids = ruleRefs(n); return ids.length > 0 && ids.every((id) => auditFindings.judged.has(id)); };
     for (const r of ref.results.filter((x) => !x.pass)) {
       const names = Array.isArray(r.failedNames) ? r.failedNames : null;
-      if (auditRes && names && names.length && names.every(isFinding)) gaps.push(`${r.name}: its ${names.length} failing test(s) are the audit's findings (${[...new Set(names.flatMap(ruleRefs))].join(', ')}), and keep failing until the code is fixed.`);
+      if (auditRes && !reopened && names && names.length && names.every(isFinding)) gaps.push(`${r.name}: its ${names.length} failing test(s) are the audit's findings (${[...new Set(names.flatMap(ruleRefs))].join(', ')}), and keep failing until the code is fixed.`);
       else problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
     }
     const preF = ref.results.find((x) => x.preexisting);
@@ -2379,7 +2490,13 @@ function cmdReport(args) {
   }
   const blocking = reviewText ? reviewText.split('\n').filter((l) => /\[blocking\]/i.test(l)) : [];
   // In an audit, a bug the reviewers find in the code beyond the failing rules is a finding, written as [bug].
-  const reviewBugs = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[bug\]/i.test(l)).map((l) => l.replace(/^\s*-\s*\[bug\]\s*/i, '')) : [];
+  const tagged = (text, tag) => (text ? text.split('\n').filter((l) => new RegExp(`^\\s*-\\s*\\[${tag}\\]`, 'i').test(l)).map((l) => l.replace(new RegExp(`^\\s*-\\s*\\[${tag}\\]\\s*`, 'i'), '')) : []);
+  const reviewBugs = tagged(reopened ? auditReviewText : reviewText, 'bug');
+  // After a reopen the fresh review is of the fixes: a bug it finds is a problem with them, and it confirms each fix.
+  const fixBugs = reopened ? tagged(reviewText, 'bug') : [];
+  const confirmedFixes = reopened ? tagged(reviewText, 'fixed') : [];
+  for (const b of fixBugs) problems.push(`Reviewer: ${b}`);
+  if (reopened && reviewText && reviewBugs.length > confirmedFixes.length) gaps.push(`The audit's reviewers found ${reviewBugs.length} bug(s) the tests didn't, and the review of the fixes confirms ${confirmedFixes.length} fixed. Check the rest.`);
   const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
   if (reviewStale) gaps.push(reviewStale);
   else if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
@@ -2398,13 +2515,18 @@ function cmdReport(args) {
   if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
   if (mut && mut.survived + (mut.noCoverage || 0) > 0) gaps.push(`${mut.survived + (mut.noCoverage || 0)} automatic code mutation(s) got past the tests: ${mut.survived} survived and ${mut.noCoverage || 0} weren't covered by any test (score ${mut.score}%).`);
 
-  const verdict = auditRes
+  // A reopened audit is a build that fixes the findings, so it gets a build's verdict.
+  const verdict = auditRes && !reopened
     ? (problems.length ? 'AUDIT NOT COMPLETE' : weak.length || gaps.length ? 'AUDIT COMPLETE, WITH GAPS' : 'AUDIT COMPLETE')
     : problems.length ? 'NOT READY' : weak.length || gaps.length ? 'READY, WITH GAPS' : 'READY';
+  // Where each rule the audit found broken stands now.
+  const nowFixed = (line) => { const id = (line.match(/\bR\d+\b/) || [])[0]; const ts = (id && map[id]) || []; return ref && ts.length > 0 && !ts.some((t) => t.status !== 'passed'); };
+  const auditBroken = auditRes ? [...auditFindings.bugs, ...auditFindings.ruleWrong] : [];
   const passingRules = rules.filter((r) => (map[r.id] || []).length && !(map[r.id] || []).some((t) => t.status === 'failed')).length;
   const caughtAll = breaks.filter((x) => x.verdict === 'caught').length;
   const summary = [
     auditRes ? `Audit: ${auditRes.failing.length} of ${auditRes.perRule.length} rules failed against the existing code (${auditFindings.bugs.length} judged a bug)${reviewBugs.length ? `, and the reviewers found ${reviewBugs.length} more bug(s)` : ''}.` : '',
+    reopened && auditBroken.length ? `Reopened to fix them: ${auditBroken.filter(nowFixed).length} of the ${auditBroken.length} failing rule(s) now pass${!reviewBugs.length ? '' : reviewText ? `, and the review of the fixes confirms ${confirmedFixes.length} of the reviewers' ${reviewBugs.length} fixed` : `, and the reviewers' ${reviewBugs.length} wait on a review of the fixes`}.` : '',
     ref ? `${passingRules} of ${rules.length} rules pass.` : 'Tests not run yet.',
     breaks.length ? `${caughtAll} of ${breaks.length} planted bugs were caught.` : 'No bugs were planted.',
     reviewText ? (blocking.length ? `The reviewer found ${blocking.length} blocking problem(s).` : 'The reviewer found no blocking problems.') : '',
@@ -2421,10 +2543,13 @@ function cmdReport(args) {
   if (auditRes) {
     lines.push('## Audit: the existing code against the locked tests');
     lines.push(`The tests were written without seeing the code and locked before they ran. On their first run against the code as it was (${String(auditRes.commit).slice(0, 8)}), ${auditRes.passing.length} of ${auditRes.perRule.length} rules passed.`);
+    if (reopened) lines.push(`It was reopened on ${String(meta.reopened[meta.reopened.length - 1]).slice(0, 10)} to fix what it found. The findings below are as first recorded, each with where it stands now.`);
     const sect = (title, xs) => { if (xs.length) { lines.push('', `**${title}**`); xs.forEach((x) => lines.push(`- ${x}`)); } };
-    sect('Bugs found', auditFindings.bugs);
+    const standing = (x) => (!reopened ? x : `${x} **Now: ${!ref ? 'not checked yet (run `ti referees`)' : nowFixed(x) ? 'fixed, its tests pass' : 'still failing'}.**`);
+    sect('Bugs found', auditFindings.bugs.map(standing));
     sect("More bugs the reviewers found (the rule's tests pass, but the code is wrong for a case they don't try)", reviewBugs);
-    sect('Rules the judge thinks may be wrong (James decides; until then they count as bugs)', auditFindings.ruleWrong);
+    if (reopened) sect('Fixes the review of the fixes confirmed', confirmedFixes);
+    sect(reopened ? 'Rules the judge thought may be wrong (James decided; a changed rule is logged under Integrity)' : 'Rules the judge thinks may be wrong (James decides; until then they count as bugs)', auditFindings.ruleWrong.map(standing));
     sect('Tests the judge found wrong (fixed through a logged unfreeze)', auditFindings.testWrong);
     sect('Failing, not judged yet', auditFindings.unjudged);
     lines.push('');
@@ -3174,7 +3299,7 @@ function hookDecision(payload, env = process.env) {
 }
 
 const HISTORY_REWRITE = /\bgit\s+(?:commit\b[^;&|]*--amend|rebase\b|reset\s+(?:--soft|--hard|--mixed|--keep|HEAD[~^]|[0-9a-f]{7,})|filter-branch|filter-repo|replace\b|tag\b|update-ref|push\b[^;&|]*(?:-f\b|--force))/;
-const TI_ADMIN = /ti\.mjs['"]?\s+(?:init|start|freeze-rules|freeze|unfreeze|finish)\b/;
+const TI_ADMIN = /ti\.mjs['"]?\s+(?:init|start|freeze-rules|freeze|unfreeze|finish|reopen)\b/;
 const TI_REVIEW_OK = /ti\.mjs['"]?\s+(?:breakit|check|referees|report|mutate|status)\b/;
 
 function bashVerdict(cmd, role, cfg, root, cwd) {
@@ -3304,7 +3429,7 @@ const args = parseArgs(process.argv.slice(2));
 const cmd = args._[0];
 if (typeof args['config-ref'] === 'string') CONFIG_REF = args['config-ref'];
 const COMMANDS = {
-  init: cmdInit, start: cmdStart, 'freeze-rules': cmdFreezeRules, freeze: cmdFreeze, unfreeze: cmdUnfreeze,
+  init: cmdInit, start: cmdStart, 'freeze-rules': cmdFreezeRules, freeze: cmdFreeze, unfreeze: cmdUnfreeze, reopen: cmdReopen,
   check: (a) => cmdCheck(a), referees: (a) => cmdReferees(a), breakit: cmdBreakit, mutate: (a) => cmdMutate(a), report: cmdReport,
   finish: cmdFinish, status: cmdStatus, hook: cmdHook, verify: cmdVerify, triage: cmdTriage, protect: cmdProtect, interface: cmdInterface, 'audit-try': cmdAuditTry,
 };
@@ -3323,9 +3448,11 @@ usage: node ti.mjs <command>
   freeze-rules              lock the rules after the rules + gaps agents
   freeze                    lock the tests (they must fail first)
   unfreeze --reason "..."   reopen tests for a logged fix
+  reopen <slug>             pick a finished audit up again to fix what it found
   check [--base ref]        integrity checks (also run in CI)
   referees                  typecheck, lint, build, full suite
   breakit --rule R --file F --find X --replace Y [--note N]
+  breakit --replay [--rule R7,R8]   plant the earlier bugs again on the current code
   mutate [--whole-files]    Stryker on the lines the builder changed (incremental)
   verify [--base ref]       run the branch's frozen tests with canaries (CI)
   report [slug]             plain-English report
