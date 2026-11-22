@@ -10,7 +10,7 @@ Keep the people who decide what "right" means away from the code. Only show them
 
 1. `ti start <slug> --audit --area "<globs>" --risk high|low --brief F`
    - Seals the area's code files.
-   - Also seals existing test files that import them, because those tests describe what the code does today, not what it should do.
+   - Also seals existing test files that import them, because those tests describe what the code does today, not what it should do. Imports are resolved with the repo's own path aliases (tsconfig.json or jsconfig.json).
    - Records the sealed list in `audit.json`, which is run evidence.
 2. **Interface sheet.** `ti interface` writes the sealed files' exported names and types: TypeScript declarations with no function bodies. Literal values are replaced by their types, also inside constant types (`readonly [3, 7, 14]` becomes `readonly [number, number, number]`). Each file also lists the modules it imports, so the test writer knows what to mock. Only the test writer sees the sheet: rules come from what the code should do, not from its shape.
 3. **Blind roles.** The rules, gaps and tests agents can't see sealed code. The hook blocks:
@@ -26,7 +26,7 @@ Keep the people who decide what "right" means away from the code. Only show them
    - Test and describe titles are plain strings, because titles are the dry run's only output.
    - No absolute imports or imports from outside the repo, and no sealed file path outside an import.
 5. **Dry run against stubs.** `ti audit-try [files]` runs this audit's test files in a copy where every sealed file is replaced by a stub and the sealed tests are removed. The stub has the same exports, but every function throws "not available in an audit dry run". Configs and setup files come from the last commit, which the test writer can't change. A test that passes against the stubs doesn't test the sealed code, so it's flagged. It prints only titles written as plain text in the files, and no failure messages, so a test can't carry anything out through its output.
-6. **Freeze, then results.** `ti freeze` in an audit runs the locked tests against the real code for the first time and records `audit-results.json`: which rules pass and fail, and on which commit. Nothing is required to fail first. App code may not change before this point. A later refreeze never overwrites the record.
+6. **Freeze, then results.** `ti freeze` in an audit runs the locked tests against the real code for the first time and records `audit-results.json`: which rules pass and fail, and on which commit. It refuses while any app code has uncommitted changes, so the results always belong to that commit. Nothing is required to fail first. App code may not change before this point. A later refreeze never overwrites the record.
 7. **Judge.** A reviewer-role agent, who can read the code but can't change tests, rules or code, writes `verdicts.md` with one line per failing rule:
    - `[bug]`: the code is wrong.
    - `[rule-wrong]`: the rule misread what's wanted. This goes to the owner as a question, and until he answers it counts as a bug.

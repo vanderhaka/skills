@@ -46,6 +46,6 @@ It was tested on a real Next.js and Supabase app:
 - A real feature run: 75 rules and 131 tests.
 - A real audit of existing code: 39 rules and 227 tests written blind. All 227 reached the code (they failed against the stand-ins), and 37 of 39 planted bugs were caught.
 - Blind reviewers passed the honest build and rejected a faked one.
-- Red-team agents tried to cheat. Every bypass they found is now a regression case: 221 hook cases, 122 audit hook cases and 42 git-history scenarios.
+- Red-team agents tried to cheat. Every bypass they found is now a regression case: 221 hook cases, 122 audit hook cases and 45 git-history scenarios.
 - More than 700 real agent commands were replayed. On honest work there was 1 false alarm, kept on purpose: unpacking a copy of the repo, which can't be checked before it runs.
 - Several rounds of Codex review.

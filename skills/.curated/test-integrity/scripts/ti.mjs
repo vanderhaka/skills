@@ -157,6 +157,42 @@ function classify(cfg, rel) {
   return 'app';
 }
 
+// The check names a workflow's jobs report: each job's own `name:` if it has one, otherwise its id.
+// A name that is only an expression could be anything, so it comes back as '*'.
+function workflowCheckNames(text) {
+  const lines = text.split('\n');
+  const jobsAt = lines.findIndex((l) => /^jobs:\s*(?:#.*)?$/.test(l));
+  if (jobsAt < 0) return [];
+  const indentOf = (l) => l.match(/^ */)[0].length;
+  const meaningful = (l) => l.trim() && !/^\s*#/.test(l);
+  const out = [];
+  let jobIndent = null; let keyIndent = null; let id = null; let named = null;
+  const flush = () => { if (id !== null) out.push(named ?? id); };
+  for (let i = jobsAt + 1; i < lines.length; i++) {
+    const l = lines[i];
+    if (!meaningful(l)) continue;
+    const ind = indentOf(l);
+    if (ind === 0) break; // next top-level key
+    if (jobIndent === null) jobIndent = ind;
+    if (ind === jobIndent) {
+      flush();
+      const m = l.match(/^\s*["']?([\w-]+)["']?\s*:\s*(?:#.*)?$/);
+      id = m ? m[1] : null; named = null; keyIndent = null;
+      continue;
+    }
+    if (id === null || ind < jobIndent) continue;
+    if (keyIndent === null) keyIndent = ind;
+    if (ind !== keyIndent) continue;
+    const nm = l.match(/^\s*name\s*:\s*(.*?)\s*(?:#.*)?$/);
+    if (nm) {
+      const v = nm[1].replace(/^(["'])(.*)\1$/, '$2').trim();
+      named = /^\$\{\{[^}]*\}\}$/.test(v) ? '*' : v;
+    }
+  }
+  flush();
+  return out;
+}
+
 // ---------- rules file ----------
 
 function parseRules(text) {
@@ -828,12 +864,52 @@ const IMPORT_SPEC_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|\bvi\.(?
 
 function stripExt(p) { return p.replace(/\.(?:[cm]?[jt]sx?)$/, '').replace(/\/index$/, ''); }
 
-// Which repo file an import in `fromRel` points at, or null (node_modules, unknown aliases).
-function importTarget(fromRel, spec) {
+// Path aliases from tsconfig.json / jsconfig.json ("@/*": ["./src/*"]), as [prefix, suffix, [targets]] relative to the repo.
+const aliasCache = new Map();
+function pathAliases(root) {
+  if (aliasCache.has(root)) return aliasCache.get(root);
+  let out = [];
+  for (const name of ['tsconfig.json', 'jsconfig.json']) {
+    const file = path.join(root, name);
+    if (!fs.existsSync(file)) continue;
+    let opts = null;
+    try {
+      const ts = createRequire(path.join(root, 'package.json'))('typescript');
+      const cf = ts.readConfigFile(file, ts.sys.readFile);
+      if (!cf.error) { const o = ts.parseJsonConfigFileContent(cf.config, ts.sys, root).options; opts = { paths: o.paths, base: o.pathsBasePath || o.baseUrl || root }; }
+    } catch {}
+    if (!opts) {
+      try {
+        const raw = JSON.parse(fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|[^:"])\/\/.*$/gm, '$1').replace(/,\s*([}\]])/g, '$1'));
+        const co = raw.compilerOptions || {};
+        opts = { paths: co.paths, base: path.resolve(root, co.baseUrl || '.') };
+      } catch {}
+    }
+    if (opts?.paths) {
+      out = Object.entries(opts.paths).map(([k, targets]) => {
+        const [pre, suf = ''] = k.split('*');
+        return [pre, suf, (targets || []).map((t) => toPosix(path.relative(root, path.resolve(String(opts.base), t))))];
+      });
+      break;
+    }
+  }
+  aliasCache.set(root, out);
+  return out;
+}
+
+// Which repo files an import in `fromRel` could point at (stems, no extension), or [] (packages, unknown aliases).
+function importTargets(root, fromRel, spec) {
   const clean = spec.replace(/\?.*$/, '');
-  if (clean.startsWith('.')) return stripExt(toPosix(path.normalize(path.join(path.dirname(fromRel), clean))));
-  const m = clean.match(/^(?:@|~)\/(.*)$/);
-  return m ? stripExt(m[1]) : null;
+  if (clean.startsWith('.')) return [stripExt(toPosix(path.normalize(path.join(path.dirname(fromRel), clean))))];
+  const hits = [];
+  for (const [pre, suf, targets] of pathAliases(root)) {
+    if (!clean.startsWith(pre) || !clean.endsWith(suf) || clean.length < pre.length + suf.length) continue;
+    const mid = clean.slice(pre.length, clean.length - suf.length);
+    for (const t of targets) hits.push(stripExt(toPosix(path.normalize(t.replace('*', mid)))));
+  }
+  if (hits.length) return hits;
+  const m = clean.match(/^(?:@|~)\/(.*)$/); // the usual alias when no config says otherwise
+  return m ? [stripExt(m[1]), stripExt(`src/${m[1]}`)] : [];
 }
 
 function computeSealed(root, cfg, areaGlobs) {
@@ -845,7 +921,7 @@ function computeSealed(root, cfg, areaGlobs) {
   const isTest = makeMatcher(['**/*.test.*', '**/*.spec.*', '**/__tests__/**', 'tests/**', 'e2e/**']);
   const tests = tracked.filter((f) => isTest(f) && /\.(?:[cm]?[jt]sx?)$/.test(f) && !f.startsWith('.test-integrity/')).filter((f) => {
     let text = ''; try { text = fs.readFileSync(path.join(root, f), 'utf8'); } catch { return false; }
-    for (const m of text.matchAll(IMPORT_SPEC_RE)) { const t = importTarget(f, m[1]); if (t && stems.has(t)) return true; }
+    for (const m of text.matchAll(IMPORT_SPEC_RE)) { if (importTargets(root, f, m[1]).some((t) => stems.has(t))) return true; }
     return false;
   });
   return { code, tests };
@@ -914,7 +990,7 @@ function writeInterface(root, audit) {
     // Which modules the file uses, so tests can mock the outside ones (database client, email, clock). Names only.
     const stems = new Set(audit.code.map(stripExt));
     const specs = [...new Set([...fs.readFileSync(path.join(root, f), 'utf8').matchAll(IMPORT_SPEC_RE)].map((m) => m[1]))];
-    if (specs.length) text = `// ${f} imports: ${specs.map((sp) => (stems.has(importTarget(f, sp)) ? `${sp} (audited)` : sp)).join(', ')}\n${text}`;
+    if (specs.length) text = `// ${f} imports: ${specs.map((sp) => (importTargets(root, f, sp).some((t) => stems.has(t)) ? `${sp} (audited)` : sp)).join(', ')}\n${text}`;
     const dest = path.join(outDir, `${f}.d.ts`);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, text);
@@ -1175,6 +1251,10 @@ function cmdFreeze(args) {
   const alreadyPassing = perRule.filter((p) => p.failing === 0);
   const anyFailing = perRule.some((p) => p.failing > 0);
   if (state.audit) {
+    // The results are recorded against the last commit, so the code they ran on must be exactly that commit.
+    const dirty = (git(root, ['status', '--porcelain', '--untracked-files=all'], { raw: true }) || '').split('\n').filter(Boolean)
+      .map((l) => l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, '')).filter((f) => kindOfRel(cfg, f) === 'app' && !makeMatcher(cfg.ignoreForOrdering || [])(f));
+    if (dirty.length) die(`app code has uncommitted changes (${dirty.slice(0, 5).join(', ')}). An audit records its results against the last commit, so commit or undo them first.`);
     const bad = testFilesForRules(root, cfg, mine.map((r) => r.id)).flatMap((f) => auditTestProblems(fs.readFileSync(path.join(root, f), 'utf8'), state.audit, f).map((why) => `${f}: ${why}`));
     if (bad.length) die(`these audit tests can't be locked:\n${bad.map((b) => `  ${b}`).join('\n')}`);
   }
@@ -1285,16 +1365,10 @@ function cmdCheck(args, { quiet = false } = {}) {
   if (base) {
     const ours = new Set(Object.keys(WORKFLOW_FILES));
     const wfFiles = (git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '.github/workflows'], { allowFail: true }) || '').split('\n').filter((f) => /\.ya?ml$/.test(f) && !ours.has(f));
-    const names = CHECK_NAMES.map((n) => n.replace(/[-]/g, '\\-')).join('|');
-    const lookalike = new RegExp(`^\\s+(?:(?:${names})\\s*:\\s*(?:#.*)?$|name:\\s*["']?(?:${names})["']?\\s*(?:#.*)?$)`, 'm');
     for (const f of wfFiles) {
       const text = git(root, ['show', `HEAD:${f}`], { allowFail: true }) || '';
-      if (lookalike.test(text)) fails.push(`${f} defines a job called ${CHECK_NAMES.join(' or ')}. Only the test-integrity workflows may use those names, or a lookalike could report them as passed.`);
-    }
-    if (hasRun) {
-      const mb = git(root, ['merge-base', base, 'HEAD'], { allowFail: true });
-      const changed = mb ? (git(root, ['diff', '--name-only', mb, 'HEAD', '--', '.github/workflows'], { allowFail: true }) || '').split('\n').filter(Boolean) : [];
-      if (changed.length) fails.push(`This run's branch changes CI workflows (${changed.join(', ')}). A test-integrity run can't change them; do that in a separate PR.`);
+      const hit = workflowCheckNames(text).filter((n) => n === '*' || CHECK_NAMES.includes(n));
+      if (hit.length) fails.push(`${f} has a job whose check is named ${hit.includes('*') ? 'by an expression that could be ' : ''}${CHECK_NAMES.join(' or ')}. Only the test-integrity workflows may use those names, or a lookalike could report them as passed.`);
     }
   }
   const firstFreeze = commits.find((c) => /^ti\([^)]+\): freeze tests/.test(subjectOf(c)));
@@ -1324,6 +1398,9 @@ function cmdCheck(args, { quiet = false } = {}) {
       const subject = msg.split('\n')[0];
       const toolCommit = /^ti\([^)]+\): /.test(subject);
       const evidence = files.filter((f) => isRunEvidence(f));
+      // A run can't change CI workflows (commits before the run, such as installing the tool, don't count).
+      const wf = files.filter((f) => /^\.github\/workflows\//.test(f));
+      if (wf.length) fails.push(`Commit ${short} changes CI workflows (${wf.slice(0, 3).join(', ')}) during a test-integrity run. A run can't change them; do that in a separate PR.`);
       if (evidence.length && !toolCommit) fails.push(`Commit ${short} changes run evidence (${evidence.slice(0, 3).join(', ')}) outside the tool. Evidence is only written by ti commands.`);
       if (prot.length && app.length) fails.push(`Commit ${short} changes tests/rules and app code together (${prot.slice(0, 3).join(', ')} + ${app.slice(0, 3).join(', ')}). Tests must be committed before the code they test.`);
       else if (prot.length && (frozen || appSeen)) {
