@@ -47,7 +47,9 @@ If the repo has no `.test-integrity/config.json` and the triage is LOW or HIGH:
 4. Commit it on its own branch as an "Add test-integrity" PR, separate from the feature.
 5. Carry on with the feature on top of it.
 
-In your final message, remind James once to make the `integrity` and `frozen-tests` checks required on `main`.
+Once that install PR is merged, run `node .test-integrity/ti.mjs protect` so the `integrity` and `frozen-tests` checks are required on the main branch. It uses the gh CLI and needs admin rights on the repo. If it can't do it, tell James in one line which setting to tick, and don't ask again in later runs.
+
+**Older installs:** if the repo's `.github/workflows/test-integrity.yml` still has a `pull_request:` trigger (both jobs in one file), run `node <kit>/ti.mjs init --update` as its own small PR, then `protect`. The old file reports each check twice, once as "skipped", and GitHub counts skipped as passed.
 
 ## 3. The run
 Agents are in `.claude/agents/`. Spawn them by name so the hook knows who's acting. An orchestrator that launches separate `claude` processes, e.g. per worktree, sets `TEST_INTEGRITY_ROLE=rules|tests|build|review` instead. You never write rules, tests or app code yourself.
@@ -102,5 +104,5 @@ Don't paste the full report. It's committed in `.test-integrity/runs/<slug>/REPO
   - **History check:** runs in CI with main's copy of the tool.
   - **Frozen tests:** run in CI on a fresh install, with canaries.
   - **Reviewer:** plants bugs instead of trusting green tests.
-  These only stop a merge if both CI jobs are required on `main`.
+  These only stop a merge if both CI jobs are required on `main` (`ti protect` does that).
 - The reviewer is the only layer that catches code that's wrong for inputs the tests never try. Never skip it on HIGH.

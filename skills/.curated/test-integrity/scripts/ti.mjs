@@ -112,7 +112,7 @@ const DEFAULT_PROTECTED = [
   'tests/**', 'e2e/**', '**/__tests__/**', '**/__mocks__/**', '**/__snapshots__/**', '**/*.snap', '**/*.test.*', '**/*.spec.*',
   'vitest.*', 'vitest*.config.*', '**/vitest.config.*', '**/vitest.workspace.*', '**/vitest.projects.*', 'vitest.setup.*', 'jest.config.*', 'jest.setup.*', 'jest.*.js',
   'playwright*.config.*', 'stryker*.config.*', 'stryker*.conf.*', 'patches/**', '.husky/**', '.githooks/**', '.npmrc', '**/.npmrc', '.yarnrc', '.yarnrc.yml', '.pnpmfile.cjs', 'bunfig.toml',
-  '.test-integrity/**', '.claude/settings.json', '.claude/agents/ti-*.md', '.claude/skills/test-integrity/**', '.github/workflows/test-integrity.yml',
+  '.test-integrity/**', '.claude/settings.json', '.claude/agents/ti-*.md', '.claude/skills/test-integrity/**', '.github/workflows/test-integrity.yml', '.github/workflows/test-integrity-tests.yml',
 ];
 
 const FROZEN_REF = 'refs/worktree/ti-frozen'; // per-worktree, so parallel runs in separate worktrees don't clash
@@ -563,16 +563,14 @@ Retire a rule by striking it through (\`- ~~[R3] ...~~\`); never reuse a number.
 
 const WORKFLOW = `name: test-integrity
 on:
-  pull_request_target:   # integrity job: trusted checker from the base branch, reads history only
-  pull_request:          # frozen-tests job: runs the branch's frozen tests on a fresh install
+  pull_request_target:   # trusted checker from the base branch; reads history only
 permissions:
   contents: read
-concurrency: # one run per PR and event; a newer push cancels the older run
-  group: test-integrity-\${{ github.event_name }}-\${{ github.event.pull_request.number || github.ref }}
+concurrency: # one run per PR; a newer push cancels the older run
+  group: test-integrity-\${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   integrity:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -591,8 +589,20 @@ jobs:
           git show "$BASE:.test-integrity/ti.mjs" > "$RUNNER_TEMP/ti.mjs" 2>/dev/null || cp .test-integrity/ti.mjs "$RUNNER_TEMP/ti.mjs"
           CFG_REF="$BASE"; git cat-file -e "$BASE:.test-integrity/config.json" 2>/dev/null || CFG_REF=HEAD
           node "$RUNNER_TEMP/ti.mjs" check --base "$BASE" --config-ref "$CFG_REF"
+`;
+
+// The frozen tests run in their own workflow, on pull_request only. One event per workflow means each check
+// reports once per PR: GitHub counts a skipped job as passed, so a skipped twin could satisfy a required check.
+const WORKFLOW_TESTS = `name: test-integrity-tests
+on:
+  pull_request:          # runs the branch's frozen tests on a fresh install
+permissions:
+  contents: read
+concurrency: # one run per PR; a newer push cancels the older run
+  group: test-integrity-tests-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
   frozen-tests:
-    if: github.event_name != 'pull_request_target'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -615,6 +625,8 @@ jobs:
         if: steps.runs.outputs.found == 'true'
         run: node .test-integrity/ti.mjs verify --base "origin/\${{ github.base_ref || 'main' }}"
 `;
+const WORKFLOW_FILES = { '.github/workflows/test-integrity.yml': WORKFLOW, '.github/workflows/test-integrity-tests.yml': WORKFLOW_TESTS };
+const CHECK_NAMES = ['integrity', 'frozen-tests'];
 
 function detectConfig(root) {
   const pkg = readJSON(path.join(root, 'package.json'), {});
@@ -705,8 +717,17 @@ function cmdInit(args) {
     fs.copyFileSync(kitSkill, dest);
   }
 
-  const wf = path.join(root, '.github', 'workflows', 'test-integrity.yml');
-  if (!fs.existsSync(wf) || args.force) { fs.mkdirSync(path.dirname(wf), { recursive: true }); fs.writeFileSync(wf, WORKFLOW); }
+  for (const [rel, text] of Object.entries(WORKFLOW_FILES)) {
+    const wf = path.join(root, rel);
+    const old = fs.existsSync(wf) ? fs.readFileSync(wf, 'utf8') : null;
+    // Older installs had both jobs in one workflow, which reported each check twice (once skipped).
+    const combined = old && /pull_request_target/.test(old) && /^\s+pull_request:\s*(?:#.*)?$/m.test(old);
+    if (old === null || args.force || (args.update && combined)) {
+      fs.mkdirSync(path.dirname(wf), { recursive: true });
+      fs.writeFileSync(wf, text);
+      if (old !== null) console.log(`Updated ${rel}`);
+    }
+  }
 
   const gi = path.join(root, '.gitignore');
   const giText = fs.existsSync(gi) ? fs.readFileSync(gi, 'utf8') : '';
@@ -893,6 +914,25 @@ function cmdCheck(args, { quiet = false } = {}) {
   const runStart = allCommits.findIndex((c) => /^ti\([^)]+\): /.test(subjectOf(c)));
   const commits = args.strict ? allCommits : runStart >= 0 ? allCommits.slice(runStart) : [];
   const hasRun = commits.length > 0 || (args.strict && allCommits.length > 0);
+
+  // 0. CI workflows. Only our two workflow files may define the check names, so a lookalike job can't report
+  // "integrity" or "frozen-tests" as passed. This applies to every branch, since a lookalike merged into main
+  // would shadow the real checks on every later PR. A run's branch can't change CI workflows at all.
+  if (base) {
+    const ours = new Set(Object.keys(WORKFLOW_FILES));
+    const wfFiles = (git(root, ['ls-tree', '-r', '--name-only', 'HEAD', '.github/workflows'], { allowFail: true }) || '').split('\n').filter((f) => /\.ya?ml$/.test(f) && !ours.has(f));
+    const names = CHECK_NAMES.map((n) => n.replace(/[-]/g, '\\-')).join('|');
+    const lookalike = new RegExp(`^\\s+(?:(?:${names})\\s*:\\s*(?:#.*)?$|name:\\s*["']?(?:${names})["']?\\s*(?:#.*)?$)`, 'm');
+    for (const f of wfFiles) {
+      const text = git(root, ['show', `HEAD:${f}`], { allowFail: true }) || '';
+      if (lookalike.test(text)) fails.push(`${f} defines a job called ${CHECK_NAMES.join(' or ')}. Only the test-integrity workflows may use those names, or a lookalike could report them as passed.`);
+    }
+    if (hasRun) {
+      const mb = git(root, ['merge-base', base, 'HEAD'], { allowFail: true });
+      const changed = mb ? (git(root, ['diff', '--name-only', mb, 'HEAD', '--', '.github/workflows'], { allowFail: true }) || '').split('\n').filter(Boolean) : [];
+      if (changed.length) fails.push(`This run's branch changes CI workflows (${changed.join(', ')}). A test-integrity run can't change them; do that in a separate PR.`);
+    }
+  }
   const firstFreeze = commits.find((c) => /^ti\([^)]+\): freeze tests/.test(subjectOf(c)));
   if (base && hasRun) {
     let appSeen = null;
@@ -1478,6 +1518,42 @@ function triage(text, files) {
   return { risk, why };
 }
 
+// Make the two checks required on the default branch, so a red check blocks the merge. Uses the gh CLI, which
+// needs admin rights on the repo. Only results from GitHub Actions count, and existing required checks are kept.
+function cmdProtect(args) {
+  const root = requireRoot();
+  const gh = (a, input) => spawnSync('gh', a, { cwd: root, encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'] });
+  // REST only (no gh GraphQL), so this also works where GraphQL isn't available.
+  const url = git(root, ['remote', 'get-url', 'origin'], { allowFail: true }) || '';
+  const repo = typeof args.repo === 'string' ? args.repo : (url.match(/github\.com[:/]+([^/]+\/[^/]+?)(?:\.git)?\/?$/) || [])[1];
+  if (!repo) die(`Couldn't tell which GitHub repo this is from the origin remote (${url || 'none'}). Pass --repo owner/name.`);
+  const info = gh(['api', `repos/${repo}`, '--jq', '.default_branch']);
+  if (info.error || info.status !== 0) die(`Couldn't read ${repo} on GitHub with the gh CLI (is it installed and logged in?).\n${(info.stderr || info.error?.message || '').trim()}`);
+  const defaultBranch = info.stdout.trim();
+  const branch = typeof args.branch === 'string' ? args.branch : defaultBranch;
+  // The checks must already run on that branch's PRs, or every PR would wait forever for them.
+  for (const f of Object.keys(WORKFLOW_FILES)) {
+    if (gh(['api', `repos/${repo}/contents/${f}?ref=${branch}`, '--jq', '.path']).status !== 0) die(`${f} isn't on ${branch} yet. Merge the install PR first, then run this again.`);
+  }
+  const ACTIONS_APP_ID = 15368; // GitHub Actions: a status posted by anything else can't satisfy the checks
+  const want = CHECK_NAMES.map((context) => ({ context, app_id: ACTIONS_APP_ID }));
+  const cur = gh(['api', `repos/${repo}/branches/${branch}/protection`]);
+  let res;
+  if (cur.status === 0) {
+    const p = JSON.parse(cur.stdout);
+    if (!p.required_status_checks) die(`${branch} is protected but has no required checks section, so this can't add them safely. In GitHub: Settings → Branches → ${branch} → tick "Require status checks" and add ${CHECK_NAMES.join(' and ')}.`);
+    const keep = (p.required_status_checks.checks || []).filter((c) => !CHECK_NAMES.includes(c.context)).map((c) => ({ context: c.context, ...(c.app_id ? { app_id: c.app_id } : {}) }));
+    res = gh(['api', '-X', 'PATCH', `repos/${repo}/branches/${branch}/protection/required_status_checks`, '--input', '-'], JSON.stringify({ strict: p.required_status_checks.strict, checks: [...keep, ...want] }));
+  } else if (/not protected/i.test(cur.stdout + cur.stderr)) {
+    res = gh(['api', '-X', 'PUT', `repos/${repo}/branches/${branch}/protection`, '--input', '-'], JSON.stringify({ required_status_checks: { strict: true, checks: want }, enforce_admins: false, required_pull_request_reviews: null, restrictions: null }));
+  } else res = cur;
+  if (res.status !== 0) die(`GitHub refused to change ${branch}'s settings${/403|admin|Resource not accessible/i.test(res.stdout + res.stderr) ? ' (this login needs admin rights on the repo)' : ''}.\n${(res.stdout + res.stderr).trim().slice(0, 400)}`);
+  const after = JSON.parse(gh(['api', `repos/${repo}/branches/${branch}/protection/required_status_checks`]).stdout || '{}');
+  const now = (after.checks || []).filter((c) => CHECK_NAMES.includes(c.context) && c.app_id === ACTIONS_APP_ID).map((c) => c.context);
+  if (now.length !== CHECK_NAMES.length) die(`Asked GitHub to require ${CHECK_NAMES.join(' and ')}, but ${branch} now requires: ${(after.checks || []).map((c) => c.context).join(', ') || 'nothing'}.`);
+  console.log(`${repo}: ${branch} now requires ${CHECK_NAMES.join(' and ')} (from GitHub Actions only). A red check blocks the merge.`);
+}
+
 function cmdTriage(args) {
   let text = typeof args['brief-text'] === 'string' ? args['brief-text'] : '';
   if (typeof args.brief === 'string') text += '\n' + fs.readFileSync(path.resolve(args.brief), 'utf8');
@@ -1994,13 +2070,14 @@ if (typeof args['config-ref'] === 'string') CONFIG_REF = args['config-ref'];
 const COMMANDS = {
   init: cmdInit, start: cmdStart, 'freeze-rules': cmdFreezeRules, freeze: cmdFreeze, unfreeze: cmdUnfreeze,
   check: (a) => cmdCheck(a), referees: (a) => cmdReferees(a), breakit: cmdBreakit, mutate: (a) => cmdMutate(a), report: cmdReport,
-  finish: cmdFinish, status: cmdStatus, hook: cmdHook, verify: cmdVerify, triage: cmdTriage,
+  finish: cmdFinish, status: cmdStatus, hook: cmdHook, verify: cmdVerify, triage: cmdTriage, protect: cmdProtect,
 };
 
 if (!cmd || !COMMANDS[cmd]) {
   console.log(`test-integrity ${VERSION}
 usage: node ti.mjs <command>
   init                      install into the current git repo
+  protect                   make the two checks required on the main branch (needs gh + admin)
   triage "<request>" [--files a,b]   decide: high, low or skip
   start <slug> --brief F    begin a feature run (--risk high|low)
   freeze-rules              lock the rules after the rules + gaps agents

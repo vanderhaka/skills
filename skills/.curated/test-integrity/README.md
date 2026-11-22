@@ -22,7 +22,7 @@ The first time it runs in a repo, it opens a separate "Add test-integrity" PR wi
 - `.test-integrity/`: the tool (`ti.mjs`) and its config
 - `.claude/agents/ti-*.md`: the five agents
 - `.claude/settings.json`: the hook that keeps each agent to its job
-- `.github/workflows/test-integrity.yml`: two checks, one for history and tampering, and one that runs the locked tests on a fresh install with hidden must-fail tests
+- `.github/workflows/test-integrity.yml` and `test-integrity-tests.yml`: two checks, one for history and tampering, and one that runs the locked tests on a fresh install with hidden must-fail tests. After the install PR merges, the skill runs `ti protect` to make both required on the main branch, so a red check blocks the merge.
 - `tests/RULES.md`: where the rules live
 
 ## Requirements
