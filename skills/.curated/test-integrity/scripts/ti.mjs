@@ -71,6 +71,17 @@ function requireRoot() {
 
 // ---------- globs ----------
 
+// "a/**, b/{x,y}.js" -> ['a/**', 'b/{x,y}.js']: commas and spaces separate globs, except inside braces.
+function splitGlobs(text) {
+  const out = []; let cur = ''; let depth = 0;
+  for (const ch of typeof text === 'string' ? text : '') {
+    if (ch === '{') depth++; else if (ch === '}') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === ',' || /\s/.test(ch))) { if (cur) out.push(cur); cur = ''; } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
 function globToRegex(glob) {
   let re = '';
   for (let i = 0; i < glob.length; i++) {
@@ -81,7 +92,7 @@ function globToRegex(glob) {
         if (glob[i + 1] === '/') { i++; re += '(?:.*/)?'; } else re += '.*';
       } else re += '[^/]*';
     } else if (c === '?') re += '[^/]';
-    else if (c === '{') {
+    else if (c === '{' && glob.indexOf('}', i) > i) {
       const end = glob.indexOf('}', i);
       re += '(?:' + glob.slice(i + 1, end).split(',').map((s) => s.replace(/[.+^$()|[\]\\]/g, '\\$&')).join('|') + ')';
       i = end;
@@ -254,8 +265,8 @@ function ruleRefs(src) {
 
 // ---------- running tests ----------
 
-function runShell(root, command, { timeoutMs = 20 * 60 * 1000, cwd = root } = {}) {
-  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: process.env.CI || '1', FORCE_COLOR: '0' } });
+function runShell(root, command, { timeoutMs = 20 * 60 * 1000, cwd = root, env = {} } = {}) {
+  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: process.env.CI || '1', FORCE_COLOR: '0', ...env } });
   return { code: r.status === null ? -1 : r.status, out: (r.stdout || '') + (r.stderr || ''), timedOut: r.error?.code === 'ETIMEDOUT' };
 }
 
@@ -297,11 +308,12 @@ function flattenResults(json) {
 // Vitest can exit with an error (e.g. an unhandled rejection from background code) while its JSON report says
 // every test passed. The main run always exits non-zero because of the planted must-fail canaries, so the exit
 // code is checked on a second, canary-free run of the same test files. Returns a problem, or null if clean.
-function runnerExitProblem(root, cfg, files, cwd) {
+function runnerExitProblem(root, cfg, files, cwd, info = {}) {
   if (!files.length) return null;
   const r = runResults(root, cfg, files, cwd);
   if (r.crashed) return `the test runner produced no results on a second run: ${r.tail.slice(-400)}`;
   const failed = r.tests.filter((t) => t.status === 'failed');
+  info.failedNames = failed.map((t) => t.name);
   if (failed.length) return `${failed.length} test(s) failed on a second run (flaky?): ${failed.slice(0, 5).map((t) => t.name).join('; ')}`;
   if (r.code !== 0) return `the test runner exited with an error (code ${r.code}) even though every test passed. Usually an unhandled error from background code during a test. ${r.tail.slice(-400)}`.trim();
   return null;
@@ -309,6 +321,227 @@ function runnerExitProblem(root, cfg, files, cwd) {
 
 // Node's built-in test runner (node --test) has no JSON reporter, so the tool brings one. It writes the same shape as
 // Vitest's JSON reporter (testResults[].assertionResults[]), so everything downstream reads it the same way.
+// Loaded into each test file's process under Node's test runner: every test gets its own time limit.
+const NODE_TEST_TIMEOUT = String.raw`'use strict';
+// test-integrity: a time limit on each test of Node's test runner (TI_TEST_TIMEOUT_MS), so a hung test fails on
+// its own instead of stalling its file (the runner's own --test-timeout times whole files), and a file whose tests
+// have all finished can't be kept running by something a hung test left open. Each test file gets
+// its own copy of the wrapped functions, built as if written in that file, because Node records a test's file
+// from the code that calls test().
+(() => {
+  const ms = Number(process.env.TI_TEST_TIMEOUT_MS);
+  if (!(ms > 0) || globalThis.__tiTimedFor) return;
+  // The runner passes --require on to each test file's process, but not to programs a test starts (which still
+  // see NODE_OPTIONS), so that flag is how a test file's process knows it is one.
+  const mark = '--require=' + __filename;
+  if (!process.env.NODE_TEST_CONTEXT) { if (process.execArgv.includes('--test')) process.execArgv.push(mark); return; }
+  if (!process.execArgv.includes(mark)) return;
+  const Module = require('module');
+  const vm = require('vm');
+  const url = require('url');
+  const real = require('node:test');
+  const addLimit = (a) => {
+    const o = a.findIndex((x) => x !== null && typeof x === 'object');
+    if (o >= 0) { if (a[o].timeout === undefined) a[o] = { ...a[o], timeout: ms }; }
+    else { const f = a.findIndex((x) => typeof x === 'function'); a.splice(f >= 0 ? f : a.length, 0, { timeout: ms }); }
+    return a;
+  };
+  const byFile = new Map();
+  function timedFor(file) {
+    if (byFile.has(file)) return byFile.get(file);
+    const make = vm.compileFunction('return function (...a) { return fn.apply(this, addLimit(a)); };', ['fn', 'addLimit'], { filename: file });
+    const timed = (fn) => {
+      if (typeof fn !== 'function') return fn;
+      const w = make(fn, addLimit);
+      for (const k of Reflect.ownKeys(fn)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = fn[k]; } catch {} }
+      if (typeof fn.only === 'function') w.only = make(fn.only, addLimit);
+      return w;
+    };
+    const out = timed(real);
+    out.test = timed(real.test); out.it = timed(real.it);
+    byFile.set(file, out);
+    return out;
+  }
+  Object.defineProperty(globalThis, '__tiTimedFor', { value: timedFor });
+  // A hung test can leave a server open, which would keep this file running after its tests finish. Once they
+  // have all finished (this hook runs then), give the file's own clean-up 30 seconds, then end the process.
+  // Node's --test-force-exit does this at once and can lose the last results, so it isn't used.
+  try { real.after(() => { setTimeout(() => process.stdout.write('', () => process.exit()), Number(process.env.TI_TEST_EXIT_GRACE_MS) || 30000).unref(); }); } catch {}
+  const load = Module._load;
+  Module._load = function (request, parent) {
+    if ((request === 'node:test' || request === 'test') && parent && parent.filename) return timedFor(parent.filename);
+    return load.apply(this, arguments);
+  };
+  // import ... from 'node:test' goes to a small module that hands out the importing file's timed functions.
+  if (typeof Module.registerHooks === 'function') {
+    const names = Object.keys(real).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== 'default');
+    try {
+      Module.registerHooks({ resolve(spec, ctx, next) {
+        if ((spec !== 'node:test' && spec !== 'test') || !String(ctx.parentURL || '').startsWith('file:')) return next(spec, ctx);
+        const file = url.fileURLToPath(ctx.parentURL);
+        const src = 'const t = globalThis.__tiTimedFor(' + JSON.stringify(file) + '); export default t; ' + names.map((k) => 'export const ' + k + ' = t[' + JSON.stringify(k) + '];').join(' ');
+        return { url: 'data:text/javascript,' + encodeURIComponent(src), shortCircuit: true, format: 'module' };
+      } });
+    } catch {}
+  }
+})();
+`;
+
+// Loaded into every Node process of an audit dry run, so a test can't open the audited code's real files.
+const DRY_RUN_GUARD = String.raw`'use strict';
+// test-integrity: loaded into every Node process of an audit dry run (NODE_OPTIONS --require).
+// While the dry run runs, the audited code's real files can't be opened: not the repo (its installed packages
+// aside), not the tool's other copies, not git's history. Test processes also can't start programs or workers.
+// Native add-ons are out of its reach.
+(() => {
+  const cfg = JSON.parse(process.env.TI_GUARD || 'null');
+  if (!cfg || globalThis.__tiGuard) return;
+  Object.defineProperty(globalThis, '__tiGuard', { value: true });
+  const fs = require('fs');
+  const path = require('path');
+  const url = require('url');
+  const Module = require('module');
+  const wt = require('worker_threads');
+  const realpath = fs.realpathSync.native;
+  const norm = (p) => p.normalize('NFC').toLowerCase();
+  const deny = cfg.deny.map(norm);
+  const denyPrefix = cfg.denyPrefix.map(norm);
+  const allow = cfg.allow.map(norm);
+  const under = (n, d) => n === d || n.startsWith(d + '/');
+  const toPath = (p) => typeof p === 'string' ? p : Buffer.isBuffer(p) ? p.toString() : p instanceof URL ? (p.protocol === 'file:' ? url.fileURLToPath(p) : null) : null;
+  function resolved(p) {
+    let s = path.resolve(p); const rest = [];
+    for (;;) {
+      try { return path.join(realpath(s), ...rest.reverse()); }
+      catch { const up = path.dirname(s); if (up === s) return path.resolve(p); rest.push(path.basename(s)); s = up; }
+    }
+  }
+  const lstat = fs.lstatSync;
+  const stat = fs.statSync;
+  const readdir = fs.readdirSync;
+  // Calls that create, change or remove files, so a missing file still counts.
+  const WRITES = /^(?:write|append|mkdir|mkdtemp|copyFile|cp|rename|link|symlink|createWriteStream|rm|rmdir|unlink|truncate|chmod|lchmod|chown|lchown|utimes|lutimes)/;
+  // Any call that opens a file can be told to write with a flag ('w+' truncates): open's second argument, readFile's
+  // options.flag, a stream's options.flags. Only read-only flags count as a read.
+  const C = fs.constants;
+  const readOnly = (f) => f == null || f === 'r' || f === 'rs' || f === 'sr' || (typeof f === 'number' && (f & (C.O_WRONLY | C.O_RDWR | C.O_CREAT | C.O_TRUNC | C.O_APPEND)) === 0);
+  const flagOf = (name, args) => {
+    if (/^open(?:Sync)?$/.test(name)) return args[1];
+    const o = args.slice(1).find((x) => x !== null && typeof x === 'object');
+    return o ? (o.flag !== undefined ? o.flag : o.flags) : undefined;
+  };
+  const writes = (name, args) => WRITES.test(name) || !readOnly(flagOf(name, args));
+  // A folder that holds the repo or the tool's copies: removing, moving, copying or locking it reaches the real code.
+  const DESTROYS = /^(?:rm|rmdir|rename|cp|chmod|lchmod|chown|lchown)(?:Sync)?$/;
+  const contains = (n, x) => x === n || x.startsWith(n === '/' ? '/' : n + '/');
+  const prefixDirs = denyPrefix.map((p) => p.slice(0, p.lastIndexOf('/')) || '/');
+  const holdsDenied = (n) => deny.some((d) => contains(n, d)) || prefixDirs.some((d) => contains(n, d));
+  const inDenied = (n) => deny.some((d) => under(n, d)) || denyPrefix.some((d) => n.startsWith(d));
+  // Build caches inside node_modules (.vite, .vitest, .cache) can hold compiled copies of the app code: not packages.
+  const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.(?:vite|vitest|cache)(?:\/|$)/.test(n);
+  // mode: 'read', 'write', 'destroy' (remove, move or copy over), or 'tree' (a recursive copy: everything under the path is read).
+  function blocked(p, mode) {
+    const s = toPath(p);
+    if (s == null || s.includes('\0')) return false;
+    const r = resolved(s); const n = norm(r);
+    const inAllowed = allow.some((a) => under(n, a));
+    if ((mode === 'tree' || mode === 'destroy') && !inAllowed && holdsDenied(n)) return true;
+    if (mode === 'tree') return treeBlocked(r);
+    if (inAllowed) return false;
+    if (mode === 'read' && allow.some((a) => a.startsWith(n + '/'))) return false; // a folder above the stub copy
+    // Installed packages can be read, never changed: they're shared with the real checkout and the real run.
+    if (mode === 'read' && isPackage(n)) return false;
+    if (!inDenied(n)) return false;
+    if (mode !== 'read') return true;
+    try { lstat(r); return true; } catch { return false; } // nothing there to read
+  }
+  // Node copies a folder's contents without coming back through these checks, so look at everything first,
+  // following links. Installed packages aren't walked: they can be read anyway.
+  function treeBlocked(top) {
+    const stack = [top]; const seen = new Set(); let count = 0;
+    while (stack.length) {
+      const cur = stack.pop();
+      let real; try { real = realpath(cur); } catch { continue; }
+      const n = norm(real);
+      if (seen.has(n)) continue; seen.add(n);
+      if (++count > 100000) return true;
+      if (isPackage(n) && !allow.some((a) => under(n, a))) continue;
+      if (blocked(real, 'read')) return true;
+      let st; try { st = stat(real); } catch { continue; }
+      if (st.isDirectory()) { let names = []; try { names = readdir(real); } catch {} for (const e of names) stack.push(path.join(real, e)); }
+    }
+    return false;
+  }
+  const refusal = (what, p) => Object.assign(new Error('EACCES: test-integrity audit dry run: ' + what + " can't open " + String(toPath(p) ?? p) + '. The audited code stays hidden while you write tests; use temporary folders for test data, and nothing that starts programs.'), { code: 'EACCES', errno: -13, syscall: what, path: String(toPath(p) ?? p) });
+  const TWO = /^(?:copyFile|cp|rename|link|symlink)(?:Sync)?$/;
+  // A file opened to read can still have its permissions, owner or dates changed through its descriptor or handle,
+  // so remember what each descriptor was opened on.
+  const fdPath = new Map();
+  const FD_META = /^(?:fchmod|fchown|futimes)(?:Sync)?$/;
+  const HANDLE_WRITES = ['chmod', 'chown', 'utimes', 'truncate', 'write', 'writev', 'writeFile', 'appendFile'];
+  const absOf = (p) => { const s = toPath(p); return s == null ? null : path.resolve(s); };
+  function guardAll(obj, promises) {
+    for (const name of Object.keys(obj)) {
+      const orig = obj[name];
+      if (typeof orig !== 'function' || /^[A-Z]/.test(name)) continue;
+      const w = function (...args) {
+        const recursive = /^cp(?:Sync)?$/.test(name) && args.slice(2).some((o) => o !== null && typeof o === 'object' && o.recursive);
+        // Copying only reads its source; a hard link shares the file, so writing through it would change the source.
+        const mode = /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
+          : /^link(?:Sync)?$/.test(name) ? 'write' : /^symlink(?:Sync)?$/.test(name) ? 'read'
+          : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
+        const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], /^(?:cp|rename)(?:Sync)?$/.test(name) ? 'destroy' : 'write') ? args[1] : null;
+        if (bad != null) {
+          if (name === 'existsSync') return false;
+          if (name === 'exists') { if (typeof args[1] === 'function') args[1](false); return; }
+          const e = refusal(name, bad); if (promises) return Promise.reject(e); throw e;
+        }
+        if (FD_META.test(name) && typeof args[0] === 'number' && fdPath.has(args[0]) && blocked(fdPath.get(args[0]), 'write')) {
+          const e = refusal(name, fdPath.get(args[0])); if (promises) return Promise.reject(e); throw e;
+        }
+        if (!promises && (name === 'close' || name === 'closeSync') && typeof args[0] === 'number') fdPath.delete(args[0]);
+        const at = /^open(?:Sync)?$/.test(name) ? absOf(args[0]) : null;
+        if (!promises && name === 'open' && at) {
+          const i = args.findIndex((x) => typeof x === 'function');
+          if (i >= 0) { const cb = args[i]; args[i] = function (err, fd) { if (!err && typeof fd === 'number') fdPath.set(fd, at); return cb.apply(this, arguments); }; }
+        }
+        const out = new.target ? Reflect.construct(orig, args, new.target) : orig.apply(this, args);
+        if (!promises && name === 'openSync' && at && typeof out === 'number') fdPath.set(out, at);
+        if (promises && name === 'open' && at && out && typeof out.then === 'function') {
+          return out.then((h) => {
+            if (h && blocked(at, 'write')) for (const m of HANDLE_WRITES) { try { Object.defineProperty(h, m, { value: () => Promise.reject(refusal(m, at)), configurable: true }); } catch {} }
+            return h;
+          });
+        }
+        return out;
+      };
+      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'read')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
+      Object.defineProperty(w, 'name', { value: name });
+      try { obj[name] = w; } catch {}
+    }
+  }
+  guardAll(fs, false);
+  if (fs.promises) guardAll(fs.promises, true);
+  try { Module.syncBuiltinESMExports(); } catch {}
+  // Loading the real code through a package that takes a path (require(computed), import(computed)).
+  const resolve = Module._resolveFilename;
+  Module._resolveFilename = function (...a) { const f = resolve.apply(this, a); if (typeof f === 'string' && path.isAbsolute(f) && blocked(f, 'read')) throw refusal('require', f); return f; };
+  if (typeof Module.registerHooks === 'function') {
+    try { Module.registerHooks({ resolve(spec, ctx, next) { const r = next(spec, ctx); if (r && typeof r.url === 'string' && r.url.startsWith('file:') && blocked(new URL(r.url), 'read')) throw refusal('import', r.url); return r; } }); } catch {}
+  }
+  const binding = process.binding;
+  if (typeof binding === 'function') process.binding = function (n) { if (/^(?:fs|fs_dir|fs_event_wrap|natives|spawn_sync|process_wrap|pipe_wrap|contextify|module_wrap|wasi)$/.test(String(n))) throw refusal('process.binding', n); return binding.call(this, n); };
+  // Test processes: node --test children, Jest/Vitest workers, worker threads.
+  const testProcess = !wt.isMainThread || !!process.env.NODE_TEST_CONTEXT || !!process.env.JEST_WORKER_ID || !!process.env.VITEST_POOL_ID || process.execArgv.some((a) => /^--test-isolation=none$/.test(a));
+  if (testProcess) {
+    const cp = require('child_process');
+    for (const k of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) if (typeof cp[k] === 'function') cp[k] = function (...a) { throw refusal(k, a[0]); };
+    wt.Worker = class extends wt.Worker { constructor(f) { throw refusal('Worker', f); } };
+    try { Module.syncBuiltinESMExports(); } catch {}
+  }
+})();
+`;
+
 const NODE_TEST_REPORTER = `import path from 'node:path';
 export default async function* report(source) {
   const files = new Map(); const stacks = new Map(); const kids = new Map();
@@ -355,9 +588,17 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   }
   const fileArgs = [...files, ...(files.length ? (opts.canaries || []).map((c) => c.rel) : [])].map((f) => JSON.stringify(f)).join(' ');
   let reporter = '';
-  if (cfg.resultsCommand.includes('{nodeReporter}')) { reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER); }
+  const env = {}; const preload = [];
+  if (cfg.resultsCommand.includes('{nodeReporter}')) {
+    reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER);
+    // Node's runner has no limit on a single test, so a hung one would stall its file and the whole run.
+    const limit = path.join(tmp, 'node-test-timeout.cjs'); fs.writeFileSync(limit, NODE_TEST_TIMEOUT);
+    preload.push(limit); env.TI_TEST_TIMEOUT_MS = String(Number(cfg.testTimeoutMs) > 0 ? Number(cfg.testTimeoutMs) : 120000);
+  }
+  if (opts.guard) { const g = dryRunGuardEnv(root, cwd, tmp); preload.push(g.guard); env.TI_GUARD = g.TI_GUARD; }
+  if (preload.length) env.NODE_OPTIONS = [process.env.NODE_OPTIONS, ...preload.map((p) => `--require ${JSON.stringify(p)}`)].filter(Boolean).join(' ');
   const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
-  const r = runShell(root, cmd, { cwd });
+  const r = runShell(root, cmd, { cwd, env });
   const json = readJSON(outFile, null);
   try { fs.rmSync(outFile, { force: true }); } catch {}
   for (const c of opts.canaries || []) { try { fs.rmSync(path.join(cwd, c.rel), { force: true }); } catch {} }
@@ -369,6 +610,44 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   return { ok: !canary && tests.length > 0 && tests.every((t) => t.status !== 'failed'), crashed: false, code: r.code, tail: r.out.slice(-3000), tests, canary };
 }
 
+
+// Environment for an audit dry run: every Node process loads DRY_RUN_GUARD, which refuses the repo itself (its
+// installed packages aside), its other worktrees and the tool's other copies, and allows the stub copy and results.
+function dryRunGuardEnv(root, copyDir, tmp) {
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const guard = path.join(tmp, 'dry-run-guard.cjs');
+  fs.writeFileSync(guard, DRY_RUN_GUARD);
+  let trees = [];
+  try { trees = git(root, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); } catch {}
+  let common = [];
+  try { common = [path.resolve(root, git(root, ['rev-parse', '--git-common-dir']))]; } catch {}
+  const deny = [...new Set([root, ...trees, ...common].map(real))];
+  const denyPrefix = [path.join(real(os.tmpdir()), 'ti-')];
+  const allow = [real(copyDir), real(tmp)];
+  return { guard, TI_GUARD: JSON.stringify({ deny, denyPrefix, allow }) };
+}
+
+// The verification copy is shared by planted bugs, the outside checks, verify and mutate: one at a time, so a
+// check never runs while a planted bug is in the copy. Working in the repo itself needs no lock.
+function useCopy(root, where) {
+  return where && where !== root ? lockDir(`${where}.use.lock`) : () => {};
+}
+
+// A lock held by this process (a folder with its pid in it). Waits while another live process holds it; a lock
+// left by a process that has exited, or older than an hour, is taken over. Returns the release function.
+function lockDir(lock) {
+  for (let waited = 0; ; waited += 2) {
+    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'pid'), String(process.pid)); break; } catch {}
+    let alive = true;
+    try { process.kill(Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8')), 0); }
+    catch (e) { alive = e.code === 'EPERM' || (e.code === 'ENOENT' && (() => { try { return Date.now() - fs.statSync(lock).mtimeMs < 10000; } catch { return false; } })()); }
+    try { if (!alive || Date.now() - fs.statSync(lock).mtimeMs > 60 * 60 * 1000) { fs.rmSync(lock, { recursive: true, force: true }); continue; } } catch {}
+    if (waited > 60 * 60) die(`timed out waiting for ${lock}`);
+    spawnSync('sleep', ['2']);
+  }
+  let held = true;
+  return () => { if (held) { held = false; try { fs.rmSync(lock, { recursive: true, force: true }); } catch {} } };
+}
 
 // A fresh copy of the committed code (git archive of HEAD) with dependency folders linked in.
 // Verdict commands run here, so uncommitted or hidden changes in the working tree can't affect them.
@@ -619,7 +898,7 @@ Final message: a rule → test names table, and which tests fail now and why.
 - Learn how to call it from the interface sheet: \`.test-integrity/tmp/interface/\` (names, types, and which modules each file imports, so you know what to mock). Regenerate it with \`node .test-integrity/ti.mjs interface\`.
 - Expected values come only from the rules. If a type and a rule disagree (say the type allows days 3 | 7 and the rule says 3, 7 and 14), test the rule.
 - You can't run tests against the real code. Try them with \`node .test-integrity/ti.mjs audit-try\`, which swaps the audited code for stubs that throw. Every test should fail there. One that passes doesn't touch the audited code: rework it.
-- Write only \`*.test.*\` or \`*.spec.*\` files, with any shared helpers inside them. No snapshots, no reading files (fs), no commands, no imports built from strings. The hook and CI refuse them.
+- Write only \`*.test.*\` or \`*.spec.*\` files, with any shared helpers inside them. Temporary files for test data are fine. No snapshots, no reading the audited code's files, no commands, no imports built from strings. The hook and CI refuse them.
 - Write every test title as plain text. \`audit-try\` only shows titles it can find written in your files, so \`it.each\` titles with \`%s\` are counted but not listed. Shared setup can go in functions in the same file.
 - The real results come when the tests are locked (\`ti freeze\`). A failing test then is a finding, not something to fix.
 `,
@@ -677,6 +956,10 @@ You can't edit app code, tests or rules. The break-it tool and /tmp probes are t
 Also read every test in this audit. If one reads files, runs commands, loads code by a name built at run time, or reaches outside the repo, write it to review.md as [blocking]: it may be copying the code instead of checking it.
 
 Default to [bug]. Use [rule-wrong] only with evidence of the intended behaviour, not because the code does something else; James decides those, and until he does they count as bugs. A [test-wrong] verdict only counts once the test is fixed through \`ti unfreeze\` (naming the rule) by a blind test writer and refrozen. Then break-it the rules that passed, as above.
+
+In an audit, a bug you find in the code beyond the failing rules (a passing rule whose tests don't try the case) goes in review.md as \`- [bug] <what a real person sees go wrong>. Rule R7. Evidence: ...\`; it's a finding, not a problem with the audit. Keep [blocking] for problems with the tests or the process (a test that reaches outside normal imports, a test that can't fail).
+
+In an audit, keep every copy of the code, probe and planted-bug script in a folder under the system temp folder whose name starts with \`ti-review-\` (for example \`/tmp/ti-review-<slug>/\`). The blind test writers can't read those folders, and they may need to fix a test later. For a [test-wrong] verdict, also write the fix as plain instructions a writer who can't see the code can follow (what to set up or check differently), without quoting the code.
 `,
 };
 
@@ -1235,7 +1518,7 @@ function auditTestProblems(text, audit, file = null) {
   const code = maskCode(text); // comments and string contents blanked out, for the checks that look at code
   // Ways around the rules below: running code built from strings, or loading modules by computed names.
   if (/\beval\s*\(|\bnew\s+Function\b|(?<![\w$.])Function\s*\(|\bprocess\s*\.\s*binding\b|\bprocess\s*\[|\bcreateRequire\b|\bgetBuiltinModule\b|\b__vite_ssr_\w*|\b__vitest_\w*|\bReflect\s*\.\s*(?:get|apply|construct)\s*\(\s*(?:globalThis|global|process|self)\b|\bmodule\s*\.\s*constructor\b|\bprocess\s*\.\s*(?:mainModule|dlopen)\b|\b(?:globalThis|global|self)\s*\[/.test(code) || computedSpecifier(text, code)) out.push('it builds code or module names at runtime (eval, Function, computed import/require). Audit tests must use plain imports.');
-  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:fs|fs\/promises|child_process|worker_threads|vm|v8|inspector|module|cluster|process)['"`]/.test(text)) out.push('audit tests can\'t read files, run commands or load code by hand (fs, child_process, vm and similar). Put test data in the test itself.');
+  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:child_process|worker_threads|vm|v8|inspector|module|cluster|process|wasi|sqlite|repl|trace_events)['"`]/.test(text)) out.push('audit tests can\'t run commands or load code by hand (child_process, vm, worker_threads, wasi and similar).');
   for (const m of text.matchAll(SPECIFIER_RE)) {
     const spec = m[2];
     if (/^(?:\/|file:|[A-Za-z]:[\\/]|\\)/.test(spec)) { out.push(`it imports by absolute path (${spec.slice(0, 60)}). Import the code the way the app does.`); break; }
@@ -1278,6 +1561,15 @@ function cmdAuditTry(args) {
       fs.writeFileSync(path.join(d, f), text);
     }
     for (const f of audit.tests) fs.rmSync(path.join(d, f), { force: true });
+    // The dry-run guard lets tests read anything in this copy, so nothing else in it may hold pieces of the real
+    // code: earlier runs' evidence (planted bugs, verdicts, reviews; the briefs stay), snapshots of the hidden
+    // tests, and committed build output.
+    const snaps = new Set(audit.tests.map((t) => `${path.posix.dirname(t)}/__snapshots__/${path.posix.basename(t)}.snap`));
+    const generated = /(?:^|\/)(?:\.next|\.vercel|\.turbo|\.output|coverage|dist|storybook-static|\.svelte-kit|\.nuxt)\//;
+    for (const f of (git(root, ['ls-tree', '-r', '--name-only', 'HEAD']) || '').split('\n').filter(Boolean)) {
+      const evidence = /^\.test-integrity\/runs\/[^/]+\/./.test(f) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(f);
+      if (evidence || snaps.has(f) || (generated.test(f) && !f.includes('node_modules/'))) fs.rmSync(path.join(d, f), { force: true });
+    }
   } });
   // The test writers' work isn't committed yet: copy the current test files and rules into the stub copy.
   const isSealed = sealedMatcher(audit);
@@ -1291,7 +1583,7 @@ function cmdAuditTry(args) {
   const off = files.filter((f) => isSealed(f) || !pending.includes(f));
   if (off.length) die(`audit-try only runs this audit's test files: ${off.join(', ')}`);
   for (const f of files) { const probs = auditTestProblems(fs.readFileSync(path.join(root, f), 'utf8'), audit, f); if (probs.length) die(`${f}: ${probs[0]}`); }
-  const res = runResults(root, cfg, files, dir);
+  const res = runResults(root, cfg, files, dir, { guard: true });
   if (res.crashed) die(`the dry run produced no results:\n${res.tail}`);
   // Output is the only way anything gets out of the dry run, so it shows only test titles written as plain text in
   // the files, and no messages. Titles made while the test runs are counted, not shown.
@@ -1327,13 +1619,13 @@ function cmdStart(args) {
   const risk = args.risk === 'low' ? 'low' : 'high';
   let audit = null;
   if (args.audit) {
-    const area = (typeof args.area === 'string' ? args.area : '').split(/[,\s]+/).filter(Boolean);
+    const area = splitGlobs(args.area);
     if (!area.length) die('an audit needs --area "<globs>" naming the code to check, e.g. --area "lib/invoices/**"');
     audit = { area, ...computeSealed(root, loadConfig(root), area) };
     if (!audit.code.length) die(`no app code matches --area ${area.join(' ')}`);
     // Existing tests that exercise the code indirectly (through the server, say) describe today's behaviour too.
     // --seal-tests names more of them to hide.
-    const extra = (typeof args['seal-tests'] === 'string' ? args['seal-tests'] : '').split(/[,\s]+/).filter(Boolean);
+    const extra = splitGlobs(args['seal-tests']);
     if (extra.length) {
       const m = makeMatcher(extra);
       const more = listTrackedAndNew(root).filter((f) => m(f) && TEST_FILE_RE.test(f));
@@ -1478,6 +1770,11 @@ function gitShow(root, rev, file) {
   return git(root, ['show', `${rev}:${file}`], { allowFail: true });
 }
 
+// The tool's own files: an update of the tool during a run changes nothing about the feature or its tests.
+// The hook wiring (.claude/settings.json) and the config (which test command runs) aren't: changing them can switch
+// the hook off or change what the results say.
+const isToolFile = (f) => f === '.test-integrity/ti.mjs' || f === '.test-integrity/README.md' || /^\.claude\/agents\/ti-[a-z]+\.md$/.test(f) || f.startsWith('.claude/skills/test-integrity/');
+
 function cmdCheck(args, { quiet = false } = {}) {
   const root = requireRoot();
   const cfg = loadConfig(root);
@@ -1545,7 +1842,11 @@ function cmdCheck(args, { quiet = false } = {}) {
       if (wf.length) fails.push(`Commit ${short} changes CI workflows (${wf.slice(0, 3).join(', ')}) during a test-integrity run. A run can't change them; do that in a separate PR.`);
       if (evidence.length && !toolCommit) fails.push(`Commit ${short} changes run evidence (${evidence.slice(0, 3).join(', ')}) outside the tool. Evidence is only written by ti commands.`);
       if (prot.length && app.length) fails.push(`Commit ${short} changes tests/rules and app code together (${prot.slice(0, 3).join(', ')} + ${app.slice(0, 3).join(', ')}). Tests must be committed before the code they test.`);
-      else if (prot.length && (frozen || appSeen)) {
+      else if (prot.length && (frozen || appSeen) && prot.every(isToolFile) && !files.some((f) => !isToolFile(f) && !isRunEvidence(f) && !ignore(f))) {
+        // An update of the tool itself (its script, readme or agent instructions) during a run. CI checks with main's
+        // copy of the tool and reruns the frozen tests itself, so this can't change CI's verdict; it's shown, not failed.
+        exceptions.push(`Commit ${short} updated the test-integrity tool during the run (${prot.slice(0, 4).join(', ')}). Check it was a deliberate update.`);
+      } else if (prot.length && (frozen || appSeen)) {
         const reason = (msg.match(/ti-unfreeze:\s*(.+)/) || [])[1];
         const slug = (subject.match(/^ti\(([^)]+)\): refreeze tests/) || [])[1];
         const logged = slug && files.includes(`.test-integrity/runs/${slug}/exceptions.md`) && reason
@@ -1730,6 +2031,11 @@ function cmdReferees(args = {}) {
   const cfg = loadConfig(root);
   const state = loadState(root);
   const where = verifyDir(root, cfg, args);
+  const unlock = useCopy(root, where);
+  try { return refereesIn(root, cfg, state, args, where); } finally { unlock(); }
+}
+
+function refereesIn(root, cfg, state, args, where) {
   const results = [];
   for (const r of cfg.referees || []) {
     const t0 = Date.now();
@@ -1742,8 +2048,9 @@ function cmdReferees(args = {}) {
   const canaries = where !== root ? plantCanaries(where, cfg, runFiles, runRules) : [];
   const suite = runResults(root, cfg, [], where, { canaries });
   if (state.feature && runFiles.length) { // this run's frozen tests must also leave the runner exiting cleanly
-    const p = runnerExitProblem(root, cfg, runFiles, where);
-    results.push({ name: 'Clean exit (frozen tests)', command: cfg.resultsCommand, pass: !p, tail: p || 'the test runner exited cleanly' });
+    const info = {};
+    const p = runnerExitProblem(root, cfg, runFiles, where, info);
+    results.push({ name: 'Clean exit (frozen tests)', command: cfg.resultsCommand, pass: !p, failedNames: info.failedNames, tail: p || 'the test runner exited cleanly' });
     console.log(`${p ? 'FAIL' : 'PASS'}  Clean exit (frozen tests)${p ? `: ${p}` : ''}`);
   }
   if (suite.canary) results.push({ name: 'Canary (runner honesty)', command: 'hidden must-fail test', pass: false, tail: suite.canary });
@@ -1765,7 +2072,7 @@ function cmdReferees(args = {}) {
   const failed = failedAll.filter((t) => !preexisting.includes(t));
   const suiteOk = !suite.crashed && !suite.canary && failed.length === 0 && suite.tests.length > 0;
   const preNote = preexisting.length ? `; ${preexisting.length} more were already failing before this run (${[...new Set(preexisting.map(relOf))].slice(0, 4).join(', ')})` : '';
-  results.push({ name: 'Test suite', command: cfg.resultsCommand, pass: suiteOk, preexisting: preexisting.length, tail: suite.crashed ? suite.tail : `${suite.tests.length} tests, ${failed.length} failed${failed.length ? ': ' + failed.slice(0, 5).map((t) => t.name).join('; ') : ''}${preNote}` });
+  results.push({ name: 'Test suite', command: cfg.resultsCommand, pass: suiteOk, preexisting: preexisting.length, failedNames: suite.crashed ? undefined : failed.map((t) => t.name), tail: suite.crashed ? suite.tail : `${suite.tests.length} tests, ${failed.length} failed${failed.length ? ': ' + failed.slice(0, 5).map((t) => t.name).join('; ') : ''}${preNote}` });
   console.log(`${suiteOk ? 'PASS' : 'FAIL'}  Test suite  (${suite.tests.length} tests, ${failed.length} new failures${preNote})`);
   if (state.feature) writeJSON(path.join(liveDir(root, state.feature), 'referees.json'), { at: now(), commit: git(root, ['rev-parse', 'HEAD']), cleanCopy: where !== root, results, total: suite.tests.length, suite: suite.tests.filter((t) => ruleRefs(t.name).length || t.status !== 'passed').map(({ name, status, file }) => ({ name, status, file: toPosix(path.relative(where, file || '')) })) });
   if (results.some((r) => !r.pass)) process.exitCode = 1;
@@ -1785,7 +2092,8 @@ function cmdBreakit(args) {
   if (classify(cfg, rel) !== 'app') die(`${rel} is a test or locked file. Break-its change app code only.`);
   const where = verifyDir(root, cfg, args);
   const abs = path.join(where, rel);
-  const original = fs.readFileSync(abs, 'utf8');
+  // Read the file from the commit, not the copy: another planted bug may be in the copy right now.
+  const original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) : fs.readFileSync(abs, 'utf8');
   const occurrences = original.split(args.find).length - 1;
   if (occurrences === 0) die(`--find text not found in ${rel}`);
   if (occurrences > 1 && !args.all) die(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
@@ -1794,8 +2102,10 @@ function cmdBreakit(args) {
   const originalHash = sha(original);
 
   let res;
+  // Planted bugs share one copy of the code with the other checks, so they take turns.
+  const unlock = useCopy(root, where);
   const restore = () => { fs.writeFileSync(abs, original); };
-  const onSignal = () => { restore(); process.exit(130); };
+  const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   const subset = args.full ? [] : testFilesForRules(root, cfg, [rule]);
@@ -1804,7 +2114,7 @@ function cmdBreakit(args) {
   // A bug planted in a workspace package only reaches the tests once that package is rebuilt.
   const inPackage = (cfg.prepare || []).length > 0 && Object.values(workspacePackages(where)).some((d) => abs.startsWith(path.join(where, d) + path.sep));
   const rebuild = () => { for (const c of cfg.prepare) { const r2 = runShell(root, c, { cwd: where, timeoutMs: 20 * 60 * 1000 }); if (r2.code !== 0) return r2.out.slice(-1500); } return null; };
-  let buildError = null, restoreBuildError = null;
+  let buildError = null, restoreBuildError = null, restored = false;
   try {
     fs.writeFileSync(abs, broken);
     if (inPackage) buildError = rebuild();
@@ -1813,10 +2123,13 @@ function cmdBreakit(args) {
     restore();
     for (const c of canaries) { try { fs.rmSync(path.join(where, c.rel), { force: true }); } catch {} } // also when the run never started
     if (inPackage) restoreBuildError = rebuild();
+    // Check the file is back while still holding the copy, before another planted bug can go in.
+    restored = sha(fs.readFileSync(abs, 'utf8')) === originalHash;
+    unlock();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }
-  if (sha(fs.readFileSync(abs, 'utf8')) !== originalHash) die(`could not restore ${rel}. Check it by hand.`);
+  if (!restored) die(`could not restore ${rel}. Check it by hand.`);
   if (restoreBuildError) die(`restored ${rel}, but rebuilding its package failed. Delete the clean copy (${where}) before the next check.\n${restoreBuildError}`);
   if (buildError) die(`the planted change stops the package building, so it proves nothing about the tests. Plant a change that still builds.\n${buildError}`);
 
@@ -1863,6 +2176,8 @@ function cmdMutate(args = {}) {
   // Stryker's Vitest runner can't find tests through a linked node_modules (as in the clean copy), so mutation
   // testing runs in the working tree. It's evidence of test strength, not the verdict; the canary still guards the runner.
   const where = args['clean-copy'] ? verifyDir(root, cfg, args) : root;
+  const unlockCopy = useCopy(root, where);
+  process.on('exit', unlockCopy);
   let cmd = cfg.mutate.command.replaceAll('{files}', targets.join(','));
   let reportPath = cfg.mutate.report;
   // With Vitest, point Stryker at exactly the run's frozen tests (its "related tests" lookup misses path aliases).
@@ -1960,9 +2275,24 @@ function cmdReport(args) {
   const staleNotes = []; // must-fix: the outside checks are required evidence
   const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
   if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
-  const staleBreaks = breaks.filter((b) => staleSince(b.commit));
+  // A planted-bug result still counts when only other rules' test files changed since (e.g. a logged test fix).
+  const staleBreak = (b) => {
+    if (!staleSince(b.commit)) return false;
+    const changed = (git(root, ['diff', '--name-only', b.commit, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean)
+      .filter((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !isToolFile(f) && !/^(?:\.claude|\.github)\//.test(f));
+    if (!changed.length || changed.some((f) => !TEST_FILE_RE.test(f))) return true;
+    const tag = `[${b.rule}]`;
+    return changed.some((f) => [gitShow(root, 'HEAD', f), gitShow(root, b.commit, f)].some((t) => (t || '').includes(tag)));
+  };
+  const staleBreaks = breaks.filter(staleBreak);
   if (staleBreaks.length && staleBreaks.length === breaks.length) staleGaps.push(`All ${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run the break-its again.`);
-  breaks = breaks.filter((b) => !staleSince(b.commit));
+  else if (staleBreaks.length) {
+    // Rules planted again since then have current results; only the others need a rerun.
+    const fresh = new Set(breaks.filter((b) => !staleBreak(b)).map((b) => b.rule));
+    const redo = [...new Set(staleBreaks.map((b) => b.rule))].filter((r) => !fresh.has(r));
+    if (redo.length) staleGaps.push(`Planted-bug results for ${redo.join(', ')} are from before their tests or code changed, so they don't count. Run those again.`);
+  }
+  breaks = breaks.filter((b) => !staleBreak(b));
   if (mut && staleSince(mut.commit)) { staleGaps.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
   // The cold review only counts for the commit it names on its first line.
   let reviewStale = null;
@@ -2036,11 +2366,20 @@ function cmdReport(args) {
   if (!check.pass) for (const f of check.fails) problems.push(`Integrity: ${f}`);
   if (!ref) gaps.push('Outside checks (typecheck, lint, full suite, canaries) were not run. Run `ti referees`.');
   else {
-    for (const r of ref.results.filter((x) => !x.pass)) problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
+    // In an audit, the frozen tests for rules judged a bug (or a rule James must decide) are meant to fail: they're
+    // the findings. Only failures beyond those are a problem.
+    const isFinding = (n) => { const ids = ruleRefs(n); return ids.length > 0 && ids.every((id) => auditFindings.judged.has(id)); };
+    for (const r of ref.results.filter((x) => !x.pass)) {
+      const names = Array.isArray(r.failedNames) ? r.failedNames : null;
+      if (auditRes && names && names.length && names.every(isFinding)) gaps.push(`${r.name}: its ${names.length} failing test(s) are the audit's findings (${[...new Set(names.flatMap(ruleRefs))].join(', ')}), and keep failing until the code is fixed.`);
+      else problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
+    }
     const preF = ref.results.find((x) => x.preexisting);
     if (preF) gaps.push(`${preF.preexisting} test(s) elsewhere in the repo were already failing before this run. Not caused by this change.`);
   }
   const blocking = reviewText ? reviewText.split('\n').filter((l) => /\[blocking\]/i.test(l)) : [];
+  // In an audit, a bug the reviewers find in the code beyond the failing rules is a finding, written as [bug].
+  const reviewBugs = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[bug\]/i.test(l)).map((l) => l.replace(/^\s*-\s*\[bug\]\s*/i, '')) : [];
   const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
   if (reviewStale) gaps.push(reviewStale);
   else if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
@@ -2049,10 +2388,13 @@ function cmdReport(args) {
   if (untried.length) gaps.push(`High-risk rules never broken on purpose, so it's unproven their tests bite: ${untried.join(', ')}.`);
   if (meta.audit || state.audit) {
     // In an audit every passing rule was "true before the build"; only say so once, for rules not already listed above.
-    const rest = preTrue.filter((id) => !untried.includes(id));
+    const weakIds = new Set(weak.map((w) => w.split(':')[0]));
+    const rest = preTrue.filter((id) => !untried.includes(id) && !weakIds.has(id));
     if (rest.length) gaps.push(`Rules the existing code passes whose tests were never broken on purpose, so it's unproven they'd catch a bug: ${rest.join(', ')}.`);
   } else if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
-  for (const e of check.exceptions) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
+  const toolUpdates = check.exceptions.filter((e) => /updated the test-integrity tool/.test(e)).map((e) => (e.match(/^Commit (\S+)/) || [])[1]);
+  if (toolUpdates.length) gaps.push(`The test-integrity tool itself was updated during the run (${toolUpdates.length} commit(s): ${toolUpdates.join(', ')}; tool files only). Check those were deliberate updates.`);
+  for (const e of check.exceptions.filter((x) => !/updated the test-integrity tool/.test(x))) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
   if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
   if (mut && mut.survived + (mut.noCoverage || 0) > 0) gaps.push(`${mut.survived + (mut.noCoverage || 0)} automatic code mutation(s) got past the tests: ${mut.survived} survived and ${mut.noCoverage || 0} weren't covered by any test (score ${mut.score}%).`);
 
@@ -2062,7 +2404,7 @@ function cmdReport(args) {
   const passingRules = rules.filter((r) => (map[r.id] || []).length && !(map[r.id] || []).some((t) => t.status === 'failed')).length;
   const caughtAll = breaks.filter((x) => x.verdict === 'caught').length;
   const summary = [
-    auditRes ? `Audit: ${auditRes.failing.length} of ${auditRes.perRule.length} rules failed against the existing code (${auditFindings.bugs.length} judged a bug).` : '',
+    auditRes ? `Audit: ${auditRes.failing.length} of ${auditRes.perRule.length} rules failed against the existing code (${auditFindings.bugs.length} judged a bug)${reviewBugs.length ? `, and the reviewers found ${reviewBugs.length} more bug(s)` : ''}.` : '',
     ref ? `${passingRules} of ${rules.length} rules pass.` : 'Tests not run yet.',
     breaks.length ? `${caughtAll} of ${breaks.length} planted bugs were caught.` : 'No bugs were planted.',
     reviewText ? (blocking.length ? `The reviewer found ${blocking.length} blocking problem(s).` : 'The reviewer found no blocking problems.') : '',
@@ -2081,6 +2423,7 @@ function cmdReport(args) {
     lines.push(`The tests were written without seeing the code and locked before they ran. On their first run against the code as it was (${String(auditRes.commit).slice(0, 8)}), ${auditRes.passing.length} of ${auditRes.perRule.length} rules passed.`);
     const sect = (title, xs) => { if (xs.length) { lines.push('', `**${title}**`); xs.forEach((x) => lines.push(`- ${x}`)); } };
     sect('Bugs found', auditFindings.bugs);
+    sect("More bugs the reviewers found (the rule's tests pass, but the code is wrong for a case they don't try)", reviewBugs);
     sect('Rules the judge thinks may be wrong (James decides; until then they count as bugs)', auditFindings.ruleWrong);
     sect('Tests the judge found wrong (fixed through a logged unfreeze)', auditFindings.testWrong);
     sect('Failing, not judged yet', auditFindings.unjudged);
@@ -2245,6 +2588,8 @@ function cmdVerify(args) {
   const files = testFilesForRules(root, cfg, rules);
   if (!files.length) die(`no test files found for runs ${slugs.join(', ')}`);
   const where = args['in-place'] || process.env.CI ? root : cleanCopy(root, cfg);
+  const unlockCopy = useCopy(root, where);
+  process.on('exit', unlockCopy);
   if (where === root) for (const c of cfg.prepare || []) { // a fresh CI checkout needs the same preparation
     const r2 = runShell(root, c, { timeoutMs: 20 * 60 * 1000 });
     if (r2.code !== 0) die(`prepare step failed: ${c}\n${r2.out.slice(-1500)}`);
@@ -2364,6 +2709,9 @@ function auditPathTouch(root, base, p0, audit, { recursive = false } = {}) {
   const realP = low(toPosix(realish(abs)));
   // A copy of an audited file anywhere (other checkouts, the clean copies in /tmp) counts as the file.
   if (all.some((f) => [absP, realP].some((x) => x === f || x.endsWith('/' + f)))) return `${p0} is (a copy of) the code being audited`;
+  // The tool's copies and the reviewers' scratch work (copies, probes, planted bugs) live in ti-* temp folders.
+  const tmpTi = low(toPosix(path.join(realish(os.tmpdir()), 'ti-')));
+  if ([absP, realP].some((x) => x.startsWith(tmpTi))) return `${p0} is the tool's or a reviewer's working folder, which holds copies of the code`;
   // Caches and build output hold compiled copies of the code. Third-party packages in node_modules are fine.
   for (const x of [absP, realP]) {
     if (/(?:^|\/)node_modules\/\.(?:vite|cache|vitest)(?:\/|$)/.test(x)) return `${p0} is a build cache, which holds compiled copies of the audited code`;
@@ -2377,9 +2725,10 @@ function auditPathTouch(root, base, p0, audit, { recursive = false } = {}) {
       continue;
     }
     if (isSealed(r)) return `${p0} is the code being audited`;
-    // Other runs' evidence holds planted bugs and mutants: pieces of the real code.
-    if (/^\.test-integrity\/runs\//.test(r) && !r.startsWith(`.test-integrity/runs/${low(audit.slug)}/`) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(r)) return `${p0} is another run's evidence, which can include pieces of the code`;
-    if (/^\.git(?:\/|$)/.test(r) && !r.startsWith(`.git/ti/${low(audit.slug)}/`)) return `${p0} is inside git's own folder, which holds every version of the code`;
+    // Run evidence (this run's too, once the judge has written it) holds verdicts, planted bugs and mutants: pieces
+    // of the real code. Only the briefs are for everyone.
+    if (/^\.test-integrity\/runs\/[^/]+\/./.test(r) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(r)) return `${p0} is run evidence, which can include pieces of the code`;
+    if (/^\.git(?:\/|$)/.test(r)) return `${p0} is inside git's own folder, which holds every version of the code and the run's records`;
     if (isDirectory && recursive && (all.some((f) => r === '' || r === '.' || f.startsWith(r.replace(/\/+$/, '') + '/')) || r === '' || r === '.' || r === '.git' || r === '.test-integrity' || r === '.test-integrity/runs')) return `${p0} contains the code being audited`;
   }
   if (isDirectory && recursive && [...audit.code, ...audit.tests].some((f) => fs.existsSync(path.join(abs, f)))) return `${p0} contains a copy of the code being audited`;
@@ -2434,10 +2783,25 @@ function auditBlindVerdict(payload, root, cwd, audit, role) {
   return null;
 }
 
+// Would the shell run a substitution here? Reads quotes the way the shell does: nothing runs inside single
+// quotes, a backslash escapes the next character outside them, and backticks or $( run inside double quotes.
+function liveSubstitution(cmd) {
+  let q = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    if (c === '\\') { i++; continue; }
+    if (q === '"') { if (c === '"') { q = null; continue; } }
+    else if (c === "'" || c === '"') { q = c; continue; }
+    if (c === '`' || ((c === '$' || c === '<' || c === '>') && cmd[i + 1] === '(')) return true;
+  }
+  return false;
+}
+
 // Blind roles get a few shell commands: listing names, git history without code, and the tool itself.
 // Reading files goes through the Read and Grep tools, which check what they would show.
 function auditBashVerdict(cmd, root, cwd, audit, role = 'tests') {
-  if (/\$\(|`|<\(|>\(/.test(cmd)) return 'command substitution can read anything. Use plain commands.';
+  if (liveSubstitution(cmd)) return 'command substitution can read anything. Use plain commands.';
   const unquoted = cmd.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '');
   if (/\\/.test(unquoted)) return 'backslashes outside quotes can hide a path. Use plain commands.';
   if (/\$/.test(unquoted) || /"[^"]*\$/.test(cmd)) return 'variables can point anywhere. Spell paths out.';
