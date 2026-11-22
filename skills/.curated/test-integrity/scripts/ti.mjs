@@ -474,6 +474,12 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   }
   const refusal = (what, p) => Object.assign(new Error('EACCES: test-integrity audit dry run: ' + what + " can't open " + String(toPath(p) ?? p) + '. The audited code stays hidden while you write tests; use temporary folders for test data, and nothing that starts programs.'), { code: 'EACCES', errno: -13, syscall: what, path: String(toPath(p) ?? p) });
   const TWO = /^(?:copyFile|cp|rename|link|symlink)(?:Sync)?$/;
+  // A file opened to read can still have its permissions, owner or dates changed through its descriptor or handle,
+  // so remember what each descriptor was opened on.
+  const fdPath = new Map();
+  const FD_META = /^(?:fchmod|fchown|futimes)(?:Sync)?$/;
+  const HANDLE_WRITES = ['chmod', 'chown', 'utimes', 'truncate', 'write', 'writev', 'writeFile', 'appendFile'];
+  const absOf = (p) => { const s = toPath(p); return s == null ? null : path.resolve(s); };
   function guardAll(obj, promises) {
     for (const name of Object.keys(obj)) {
       const orig = obj[name];
@@ -490,7 +496,24 @@ const DRY_RUN_GUARD = String.raw`'use strict';
           if (name === 'exists') { if (typeof args[1] === 'function') args[1](false); return; }
           const e = refusal(name, bad); if (promises) return Promise.reject(e); throw e;
         }
-        return new.target ? Reflect.construct(orig, args, new.target) : orig.apply(this, args);
+        if (FD_META.test(name) && typeof args[0] === 'number' && fdPath.has(args[0]) && blocked(fdPath.get(args[0]), 'write')) {
+          const e = refusal(name, fdPath.get(args[0])); if (promises) return Promise.reject(e); throw e;
+        }
+        if (!promises && (name === 'close' || name === 'closeSync') && typeof args[0] === 'number') fdPath.delete(args[0]);
+        const at = /^open(?:Sync)?$/.test(name) ? absOf(args[0]) : null;
+        if (!promises && name === 'open' && at) {
+          const i = args.findIndex((x) => typeof x === 'function');
+          if (i >= 0) { const cb = args[i]; args[i] = function (err, fd) { if (!err && typeof fd === 'number') fdPath.set(fd, at); return cb.apply(this, arguments); }; }
+        }
+        const out = new.target ? Reflect.construct(orig, args, new.target) : orig.apply(this, args);
+        if (!promises && name === 'openSync' && at && typeof out === 'number') fdPath.set(out, at);
+        if (promises && name === 'open' && at && out && typeof out.then === 'function') {
+          return out.then((h) => {
+            if (h && blocked(at, 'write')) for (const m of HANDLE_WRITES) { try { Object.defineProperty(h, m, { value: () => Promise.reject(refusal(m, at)), configurable: true }); } catch {} }
+            return h;
+          });
+        }
+        return out;
       };
       for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'read')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
       Object.defineProperty(w, 'name', { value: name });
@@ -1538,6 +1561,15 @@ function cmdAuditTry(args) {
       fs.writeFileSync(path.join(d, f), text);
     }
     for (const f of audit.tests) fs.rmSync(path.join(d, f), { force: true });
+    // The dry-run guard lets tests read anything in this copy, so nothing else in it may hold pieces of the real
+    // code: earlier runs' evidence (planted bugs, verdicts, reviews; the briefs stay), snapshots of the hidden
+    // tests, and committed build output.
+    const snaps = new Set(audit.tests.map((t) => `${path.posix.dirname(t)}/__snapshots__/${path.posix.basename(t)}.snap`));
+    const generated = /(?:^|\/)(?:\.next|\.vercel|\.turbo|\.output|coverage|dist|storybook-static|\.svelte-kit|\.nuxt)\//;
+    for (const f of (git(root, ['ls-tree', '-r', '--name-only', 'HEAD']) || '').split('\n').filter(Boolean)) {
+      const evidence = /^\.test-integrity\/runs\/[^/]+\/./.test(f) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(f);
+      if (evidence || snaps.has(f) || (generated.test(f) && !f.includes('node_modules/'))) fs.rmSync(path.join(d, f), { force: true });
+    }
   } });
   // The test writers' work isn't committed yet: copy the current test files and rules into the stub copy.
   const isSealed = sealedMatcher(audit);
