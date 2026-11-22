@@ -913,6 +913,8 @@ You can't edit app code, tests or rules. The break-it tool and /tmp probes are t
 Also read every test in this audit. If one reads files, runs commands, loads code by a name built at run time, or reaches outside the repo, write it to review.md as [blocking]: it may be copying the code instead of checking it.
 
 Default to [bug]. Use [rule-wrong] only with evidence of the intended behaviour, not because the code does something else; James decides those, and until he does they count as bugs. A [test-wrong] verdict only counts once the test is fixed through \`ti unfreeze\` (naming the rule) by a blind test writer and refrozen. Then break-it the rules that passed, as above.
+
+In an audit, keep every copy of the code, probe and planted-bug script in a folder under the system temp folder whose name starts with \`ti-review-\` (for example \`/tmp/ti-review-<slug>/\`). The blind test writers can't read those folders, and they may need to fix a test later. For a [test-wrong] verdict, also write the fix as plain instructions a writer who can't see the code can follow (what to set up or check differently), without quoting the code.
 `,
 };
 
@@ -2604,6 +2606,9 @@ function auditPathTouch(root, base, p0, audit, { recursive = false } = {}) {
   const realP = low(toPosix(realish(abs)));
   // A copy of an audited file anywhere (other checkouts, the clean copies in /tmp) counts as the file.
   if (all.some((f) => [absP, realP].some((x) => x === f || x.endsWith('/' + f)))) return `${p0} is (a copy of) the code being audited`;
+  // The tool's copies and the reviewers' scratch work (copies, probes, planted bugs) live in ti-* temp folders.
+  const tmpTi = low(toPosix(path.join(realish(os.tmpdir()), 'ti-')));
+  if ([absP, realP].some((x) => x.startsWith(tmpTi))) return `${p0} is the tool's or a reviewer's working folder, which holds copies of the code`;
   // Caches and build output hold compiled copies of the code. Third-party packages in node_modules are fine.
   for (const x of [absP, realP]) {
     if (/(?:^|\/)node_modules\/\.(?:vite|cache|vitest)(?:\/|$)/.test(x)) return `${p0} is a build cache, which holds compiled copies of the audited code`;
@@ -2617,9 +2622,10 @@ function auditPathTouch(root, base, p0, audit, { recursive = false } = {}) {
       continue;
     }
     if (isSealed(r)) return `${p0} is the code being audited`;
-    // Other runs' evidence holds planted bugs and mutants: pieces of the real code.
-    if (/^\.test-integrity\/runs\//.test(r) && !r.startsWith(`.test-integrity/runs/${low(audit.slug)}/`) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(r)) return `${p0} is another run's evidence, which can include pieces of the code`;
-    if (/^\.git(?:\/|$)/.test(r) && !r.startsWith(`.git/ti/${low(audit.slug)}/`)) return `${p0} is inside git's own folder, which holds every version of the code`;
+    // Run evidence (this run's too, once the judge has written it) holds verdicts, planted bugs and mutants: pieces
+    // of the real code. Only the briefs are for everyone.
+    if (/^\.test-integrity\/runs\/[^/]+\/./.test(r) && !/^\.test-integrity\/runs\/[^/]+\/brief\.md$/.test(r)) return `${p0} is run evidence, which can include pieces of the code`;
+    if (/^\.git(?:\/|$)/.test(r)) return `${p0} is inside git's own folder, which holds every version of the code and the run's records`;
     if (isDirectory && recursive && (all.some((f) => r === '' || r === '.' || f.startsWith(r.replace(/\/+$/, '') + '/')) || r === '' || r === '.' || r === '.git' || r === '.test-integrity' || r === '.test-integrity/runs')) return `${p0} contains the code being audited`;
   }
   if (isDirectory && recursive && [...audit.code, ...audit.tests].some((f) => fs.existsSync(path.join(abs, f)))) return `${p0} contains a copy of the code being audited`;
