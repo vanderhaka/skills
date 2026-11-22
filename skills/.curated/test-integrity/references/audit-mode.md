@@ -11,6 +11,7 @@ Keep the people who decide what "right" means away from the code. Only show them
 1. `ti start <slug> --audit --area "<globs>" --risk high|low --brief F`
    - Seals the area's code files.
    - Also seals existing test files that import them, because those tests describe what the code does today, not what it should do. Imports are resolved with the repo's own path aliases (tsconfig.json or jsconfig.json).
+   - `--seal-tests "<globs>"` seals more existing tests: ones that exercise the code indirectly, such as server tests.
    - Records the sealed list in `audit.json`, which is run evidence.
 2. **Interface sheet.** `ti interface` writes the sealed files' exported names and types: TypeScript declarations with no function bodies. Literal values are replaced by their types, also inside constant types (`readonly [3, 7, 14]` becomes `readonly [number, number, number]`). Each file also lists the modules it imports, so the test writer knows what to mock. Only the test writer sees the sheet: rules come from what the code should do, not from its shape.
 3. **Blind roles.** The rules, gaps and tests agents can't see sealed code. The hook blocks:

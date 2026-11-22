@@ -307,13 +307,56 @@ function runnerExitProblem(root, cfg, files, cwd) {
   return null;
 }
 
+// Node's built-in test runner (node --test) has no JSON reporter, so the tool brings one. It writes the same shape as
+// Vitest's JSON reporter (testResults[].assertionResults[]), so everything downstream reads it the same way.
+const NODE_TEST_REPORTER = `import path from 'node:path';
+export default async function* report(source) {
+  const files = new Map(); const stacks = new Map(); const kids = new Map();
+  const fileOf = (f) => { if (!files.has(f)) files.set(f, { name: f, status: 'passed', message: '', assertionResults: [] }); return files.get(f); };
+  for await (const e of source) {
+    const d = e.data || {}; const f = d.file || '(unknown)';
+    if (e.type === 'test:start') {
+      const st = stacks.get(f) || []; st.length = d.nesting; st.push(d.name); stacks.set(f, st);
+      if (d.nesting > 0) kids.set(f + '\\0' + st.slice(0, d.nesting).join('\\0'), true);
+      continue;
+    }
+    if (e.type !== 'test:pass' && e.type !== 'test:fail') continue;
+    const st = stacks.get(f) || []; const ancestors = st.slice(0, d.nesting); const rec = fileOf(f);
+    const failure = d.details?.error; const kind = d.details?.type;
+    const hasKids = kids.get(f + '\\0' + [...ancestors, d.name].join('\\0'));
+    const isFileItself = d.nesting === 0 && (d.name === path.basename(f) || path.resolve(d.name) === f || f.endsWith(path.sep + d.name));
+    // The file itself failing (an import error, or async work throwing after its tests finished) fails the whole file.
+    if (e.type === 'test:fail' && isFileItself) {
+      rec.status = 'failed'; rec.message = String(failure?.cause?.message || failure?.message || 'file failed to load'); continue;
+    }
+    if (kind === 'suite' || hasKids) {
+      // A group: only its own failure (a hook that threw) counts, not a failure passed up from its tests.
+      if (e.type === 'test:fail' && failure?.failureType !== 'subtestsFailed') { rec.status = 'failed'; rec.message = rec.message || String(failure?.cause?.message || failure?.message || 'group failed'); }
+      continue;
+    }
+    const status = d.skip || d.todo ? 'skipped' : e.type === 'test:pass' ? 'passed' : 'failed';
+    if (status === 'failed') rec.status = 'failed';
+    rec.assertionResults.push({ title: d.name, ancestorTitles: ancestors, fullName: [...ancestors, d.name].join(' '), status, failureMessages: status === 'failed' ? [String(failure?.cause?.message || failure?.message || '')] : [] });
+  }
+  yield JSON.stringify({ testResults: [...files.values()] });
+}
+`;
+
 function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   if (!cfg.resultsCommand) die('config.resultsCommand is not set');
   const tmp = path.join(os.tmpdir(), `ti-results-${sha(root).slice(0, 10)}`);
   fs.mkdirSync(tmp, { recursive: true });
   const outFile = path.join(tmp, `results-${Date.now()}-${process.pid}.json`);
+  // A whole-suite run in a repo whose runner can't find its own tests (or would pick up another runner's) uses
+  // config.suiteFiles: the test files to run when no files are named.
+  if (!files.length && Array.isArray(cfg.suiteFiles) && cfg.suiteFiles.length) {
+    const m = makeMatcher(cfg.suiteFiles);
+    files = listTrackedAndNew(root).filter((f) => m(f)); // exactly what the config names, as the runner itself would
+  }
   const fileArgs = [...files, ...(files.length ? (opts.canaries || []).map((c) => c.rel) : [])].map((f) => JSON.stringify(f)).join(' ');
-  const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs);
+  let reporter = '';
+  if (cfg.resultsCommand.includes('{nodeReporter}')) { reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER); }
+  const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
   const r = runShell(root, cmd, { cwd });
   const json = readJSON(outFile, null);
   try { fs.rmSync(outFile, { force: true }); } catch {}
@@ -413,6 +456,12 @@ function linkNodeModules(from, to, wsRel, copyDir) {
 function defaultCleanLinks(root) {
   const out = [];
   if (fs.existsSync(path.join(root, 'node_modules'))) out.push('node_modules');
+  // Top-level folders that are packages of their own (backend/, frontend/) have their own node_modules.
+  for (const d of (() => { try { return fs.readdirSync(root, { withFileTypes: true }); } catch { return []; } })()) {
+    if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules' || !fs.existsSync(path.join(root, d.name, 'package.json'))) continue;
+    const rel = `${d.name}/node_modules`;
+    if (fs.existsSync(path.join(root, rel)) && spawnSync('git', ['check-ignore', '-q', rel], { cwd: root }).status === 0) out.push(rel);
+  }
   for (const top of ['packages', 'apps', 'libs', 'services']) {
     let subs = []; try { subs = fs.readdirSync(path.join(root, top), { withFileTypes: true }).filter((d) => d.isDirectory()); } catch { continue; }
     for (const d of subs) for (const name of ['node_modules', 'dist', 'build']) {
@@ -435,19 +484,22 @@ function verifyDir(root, cfg, args) {
 // named and tagged like the real frozen tests so a rigged runner can't tell them apart. If it "passes",
 // the test runner is reporting failures as passes, and nothing it says can be trusted.
 function plantCanaries(dir, cfg, testFiles, rules) {
-  const flavour = /jest/.test(cfg.resultsCommand || '') ? 'jest' : /vitest/.test(cfg.resultsCommand || '') ? 'vitest' : null;
+  const rc = cfg.resultsCommand || '';
+  const flavour = /jest/.test(rc) ? 'jest' : /vitest/.test(rc) ? 'vitest' : /node\s+--test|\{nodeReporter\}/.test(rc) ? 'node' : null;
   if (!flavour || !testFiles.length) return [];
   const planted = [];
   const ids = rules.length ? rules : ['R1'];
   for (const f of [...new Set(testFiles)].slice(0, 6)) {
-    const ext = path.extname(f) || '.ts';
+    const ext = flavour === 'node' ? '.mjs' : path.extname(f) || '.ts'; // .mjs: ESM whatever the package type
     const stem = path.basename(f).replace(/\.(test|spec)\.[cm]?[jt]sx?$/, '');
     const rand = crypto.randomBytes(3).toString('hex');
     const rel = path.join(path.dirname(f), `${stem}.${rand}.test${ext}`);
     const a = crypto.randomInt(1000, 9999); const b = a + crypto.randomInt(1, 50);
     const id = ids[crypto.randomInt(0, ids.length)];
     const title = `[${id}] ${['keeps', 'applies', 'sends', 'rejects', 'counts'][a % 5]} the ${['balance', 'reminder', 'stage', 'window', 'client'][b % 5]} for case ${rand}`;
-    const body = flavour === 'vitest'
+    const body = flavour === 'node'
+      ? `import { describe, it } from 'node:test'\nimport assert from 'node:assert/strict'\n\ndescribe('${stem}', () => {\n  it('${title}', () => {\n    const got = ${a} + 0\n    assert.equal(got, ${b})\n  })\n})\n`
+      : flavour === 'vitest'
       ? `import { describe, it, expect } from 'vitest'\n\ndescribe('${stem}', () => {\n  it('${title}', () => {\n    const got = ${a} + 0\n    expect(got).toBe(${b})\n  })\n})\n`
       : `describe('${stem}', () => {\n  test('${title}', () => {\n    const got = ${a} + 0\n    expect(got).toBe(${b})\n  })\n})\n`;
     fs.writeFileSync(path.join(dir, rel), body);
@@ -712,6 +764,42 @@ function detectConfig(root) {
   if (deps.vitest) { testCommand = 'npx vitest run'; resultsCommand = 'npx vitest run {files} --reporter=json --outputFile={out}'; }
   else if (deps.jest) { testCommand = 'npx jest'; resultsCommand = 'npx jest {files} --json --outputFile={out}'; }
   else if (deps['@playwright/test']) { testCommand = 'npx playwright test'; resultsCommand = 'PLAYWRIGHT_JSON_OUTPUT_NAME={out} npx playwright test {files} --reporter=json'; }
+  // Node's own test runner (`node --test`), in the root package or in top-level packages such as backend/.
+  let suiteFiles;
+  if (!resultsCommand) {
+    const nodeGlobs = []; const nodeFlags = [];
+    // Options that change the test environment (preloads, loaders, env files) are kept; reporter and watch options
+    // are the tool's to set. Operands of options aren't test files.
+    const WITH_VALUE = new Set(['--import', '--require', '-r', '--loader', '--experimental-loader', '--env-file', '--conditions', '-C', '--test-concurrency', '--test-timeout']);
+    const DROP = /^--(?:test-reporter|test-reporter-destination|test-only|watch|test-name-pattern|test-skip-pattern)(?:=|$)/;
+    const scan = (dir, scripts) => {
+      const at = (p) => (dir && /^\.{1,2}\//.test(p) ? `./${path.posix.join(dir, p)}` : p);
+      for (const v of Object.values(scripts || {})) {
+        for (const m of String(v).matchAll(/node\s+((?:-[^\s]+\s+)*)--test\b([^&|;]*)/g)) {
+          const toks = shellTokens(`${m[1]} ${m[2]}`.trim()); // quotes removed, as the shell would
+          const files = [];
+          for (let i = 0; i < toks.length; i++) {
+            const t = toks[i];
+            if (WITH_VALUE.has(t)) { const val = toks[++i]; if (!DROP.test(t) && val) nodeFlags.push(t, at(val)); continue; }
+            if (t.startsWith('-')) { if (!DROP.test(t)) nodeFlags.push(t.replace(/^(--(?:import|require|loader|experimental-loader|env-file)=)(.*)$/, (x, k, v) => k + at(v))); continue; }
+            files.push(t);
+          }
+          if (files.length) files.forEach((a) => nodeGlobs.push(dir ? `${dir}/${a}` : a));
+          else nodeGlobs.push(`${dir ? `${dir}/` : ''}**/*.test.{js,mjs,cjs}`, `${dir ? `${dir}/` : ''}test/**/*.{js,mjs,cjs}`);
+        }
+      }
+    };
+    scan('', pkg.scripts);
+    for (const d of (() => { try { return fs.readdirSync(root, { withFileTypes: true }); } catch { return []; } })()) {
+      if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
+      try { scan(d.name, JSON.parse(fs.readFileSync(path.join(root, d.name, 'package.json'), 'utf8')).scripts); } catch {}
+    }
+    if (nodeGlobs.length) {
+      const flags = [...new Set(nodeFlags.map((f, i, a) => (WITH_VALUE.has(f) ? `${f} ${a[i + 1]}` : WITH_VALUE.has(a[i - 1]) ? null : f)).filter(Boolean))];
+      resultsCommand = `node --test ${flags.length ? flags.join(' ') + ' ' : ''}--test-reporter={nodeReporter} --test-reporter-destination={out} {files}`;
+      suiteFiles = [...new Set(nodeGlobs)];
+    }
+  }
   const referees = [];
   if (pkg.scripts?.typecheck) referees.push({ name: 'Typecheck', command: 'npm run typecheck' });
   else if (fs.existsSync(path.join(root, 'tsconfig.json'))) referees.push({ name: 'Typecheck', command: 'npx tsc --noEmit' });
@@ -737,6 +825,7 @@ function detectConfig(root) {
     rulesFile: 'tests/RULES.md',
     testCommand,
     resultsCommand,
+    ...(suiteFiles ? { suiteFiles } : {}),
     prepare,
     referees,
     mutate: { command: 'npx stryker run --mutate {files} --reporters json,clear-text', report: 'reports/mutation/mutation.json' },
@@ -761,6 +850,11 @@ function cmdInit(args) {
     const cfg = readJSON(cfgPath, {});
     const missing = DEFAULT_PROTECTED.filter((g) => !(cfg.protected || []).includes(g));
     if (missing.length) { cfg.protected = [...(cfg.protected || []), ...missing]; console.log(`Added protected paths: ${missing.join(', ')}`); }
+    // A runner the tool can now read (e.g. node --test) fills a results command that was left unset.
+    if (!cfg.resultsCommand) {
+      const found = detectConfig(root);
+      if (found.resultsCommand) { cfg.resultsCommand = found.resultsCommand; if (found.suiteFiles) cfg.suiteFiles = found.suiteFiles; console.log(`Set the results command: ${found.resultsCommand}`); }
+    }
     if (!cfg.prepare) { cfg.prepare = detectConfig(root).prepare; if (cfg.prepare.length) console.log(`Added prepare steps: ${cfg.prepare.join(', ')}`); }
     cfg.version = VERSION; writeJSON(cfgPath, cfg);
   }
@@ -959,7 +1053,10 @@ function writeInterface(root, audit) {
   const srcs = audit.code.filter((f) => /\.(?:[cm]?[jt]sx?)$/.test(f));
   const written = {};
   let ts = null;
-  try { const req = createRequire(path.join(root, 'package.json')); ts = req('typescript'); } catch {}
+  // TypeScript from the repo, or from one of its top-level packages (frontend/, backend/).
+  for (const base of ['.', ...(() => { try { return fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory() && fs.existsSync(path.join(root, d.name, 'package.json'))).map((d) => d.name); } catch { return []; } })()]) {
+    try { ts = createRequire(path.join(root, base, 'package.json'))('typescript'); break; } catch {}
+  }
   if (ts) {
     let options = { allowJs: true, jsx: ts.JsxEmit.Preserve, esModuleInterop: true, skipLibCheck: true };
     const tsconfig = ts.findConfigFile(root, ts.sys.fileExists, 'tsconfig.json');
@@ -980,8 +1077,9 @@ function writeInterface(root, audit) {
     let text = written[f];
     if (!text) { // no TypeScript: list the exported names only
       const body = fs.readFileSync(path.join(root, f), 'utf8');
-      const names = [...body.matchAll(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
-      text = `// exported names (no TypeScript available for types)\n${names.map((n) => `export declare const ${n}: unknown;`).join('\n')}\n`;
+      const names = [...new Set([...body.matchAll(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]).concat(commonJsExports(body).map((e) => e.name)))];
+      const kinds = Object.fromEntries(commonJsExports(body).map((e) => [e.name, e.kind]));
+      text = `// exported names (no TypeScript available for types)\n${names.map((n) => (kinds[n] === 'function' ? `export declare function ${n}(...args: any[]): unknown;` : `export declare const ${n}: unknown;`)).join('\n')}\n`;
     }
     // Literal constant values are implementation details (a rate, a limit): keep only their type.
     text = text.replace(/((?:declare\s+)?const\s+[\w$]+)\s*=\s*(-?\d[\d_.eE+-]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|true|false)\s*;/g, (m0, decl, lit) => `${decl}: ${/^["']/.test(lit) ? 'string' : /^(true|false)$/.test(lit) ? 'boolean' : 'number'};`);
@@ -1027,7 +1125,41 @@ function hideConstLiterals(text) {
 }
 
 // A stub with the same runtime exports as a sealed file, where everything throws.
-function stubFor(dtsText, rel) {
+// Names a CommonJS file exports: module.exports = { a, b: x, c() {} }, module.exports.x = ..., exports.x = ...
+function commonJsExports(src) {
+  const out = []; const seen = new Set();
+  const add = (name, kind) => { if (name && !seen.has(name)) { seen.add(name); out.push({ name, kind }); } };
+  const fnNames = new Set([...src.matchAll(/^(?:async\s+)?function\*?\s+([A-Za-z_$][\w$]*)|^(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/gm)].map((m) => m[1] || m[2]));
+  const obj = src.match(/module\.exports\s*=\s*\{([\s\S]*?)\n?\}\s*;?\s*$/m);
+  if (obj) {
+    let depth = 0; let cur = ''; const parts = [];
+    for (const ch of obj[1]) { if ('([{'.includes(ch)) depth++; if (')]}'.includes(ch)) depth--; if (ch === ',' && depth === 0) { parts.push(cur); cur = ''; } else cur += ch; }
+    parts.push(cur);
+    for (const p of parts) {
+      const t = p.replace(/\/\/.*$/gm, '').trim(); if (!t || t.startsWith('...')) continue;
+      const m = t.match(/^(?:async\s+)?\*?\s*([A-Za-z_$][\w$]*)\s*(\(|:|$)/);
+      if (!m) continue;
+      const valueName = m[2] === ':' ? (t.split(':').slice(1).join(':').trim().match(/^[A-Za-z_$][\w$]*$/) || [])[0] : m[1];
+      add(m[1], m[2] === '(' || /function|=>/.test(t) || fnNames.has(valueName) ? 'function' : 'value');
+    }
+  }
+  for (const m of src.matchAll(/(?:module\.)?exports\.([A-Za-z_$][\w$]*)\s*=\s*([^;\n]*)/g)) add(m[1], /function|=>/.test(m[2]) || fnNames.has(m[2].trim()) ? 'function' : 'value');
+  return out;
+}
+const isCommonJs = (src, rel) => /\.cjs$/.test(rel) || (!/\.mjs$|\.tsx?$/.test(rel) && !/^\s*(?:import\s[^(]|export\s)/m.test(src) && /\bmodule\.exports\b|\bexports\.[A-Za-z_$]/.test(src));
+
+function stubFor(dtsText, rel, src = '') {
+  if (isCommonJs(src, rel)) {
+    // Same exports as the real CommonJS file, every one throwing when used.
+    const names = new Map(commonJsExports(src).map((e) => [e.name, e.kind]));
+    for (const m of dtsText.matchAll(/^export\s+declare\s+(?:abstract\s+)?(function|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm)) names.set(m[2], m[1] === 'function' ? 'function' : m[1] === 'class' ? 'class' : names.get(m[2]) || 'value');
+    const body = [...names].map(([n, k]) => (k === 'class' ? `  ${n}: class ${n} { constructor() { __ti('${n}'); } },` : k === 'function' ? `  ${n}: function ${n}() { return __ti('${n}'); },` : `  ${n}: __tiObj('${n}'),`));
+    const wholeFn = /module\.exports\s*=\s*(?:async\s+)?(?:function|\(|[A-Za-z_$][\w$]*\s*=>)/.test(src) || /^export\s*=/m.test(dtsText);
+    return ["// test-integrity audit dry run: the real code is hidden until the tests are locked.",
+      `const __ti = (n) => { throw new Error('ti audit dry run: ' + n + ' (${rel}) is not available until the tests are locked'); };`,
+      'const __tiObj = (n) => new Proxy({}, { get(_, k) { if (k === "then" || typeof k === "symbol") return undefined; __ti(n + "." + String(k)); } });',
+      wholeFn ? `module.exports = Object.assign(function () { return __ti('module.exports'); }, {\n${body.join('\n')}\n});` : `module.exports = {\n${body.join('\n')}\n};`, ''].join('\n');
+  }
   const lines = ["// test-integrity audit dry run: the real code is hidden until the tests are locked.",
     `const __ti = (n) => { throw new Error('ti audit dry run: ' + n + ' (${rel}) is not available until the tests are locked'); };`,
     'const __tiObj = (n) => new Proxy({}, { get(_, k) { if (k === "then" || typeof k === "symbol") return undefined; __ti(n + "." + String(k)); } });'];
@@ -1111,7 +1243,7 @@ function auditTestProblems(text, audit, file = null) {
   }
   // Titles made at run time could carry anything out through the test output.
   if (computedTitle(text)) out.push('every test and describe title must be a plain string, not built while the test runs.');
-  if (/\.toMatch(?:Inline|File)?Snapshot\s*\(|\.toThrowErrorMatching(?:Inline)?Snapshot\s*\(/.test(code)) out.push("snapshot assertions record whatever the code does today as correct. Write the expected value from the rules.");
+  if (/\.toMatch(?:Inline|File)?Snapshot\s*\(|\.toThrowErrorMatching(?:Inline)?Snapshot\s*\(|(?:\bassert|\bt\.assert)\s*\.\s*(?:snapshot|fileSnapshot)\s*\(/.test(code)) out.push("snapshot assertions record whatever the code does today as correct. Write the expected value from the rules.");
   if (/['"`][^'"`\n]*\?(?:raw|url|inline)['"`]/.test(text)) out.push('importing a file as text (?raw, ?url) can read the audited code.');
   if (/import\.meta\.glob/.test(code)) out.push('import.meta.glob can load the audited code as text.');
   // A sealed file's path anywhere but an import specifier means the test is reaching for the file itself.
@@ -1142,7 +1274,7 @@ function cmdAuditTry(args) {
   const dir = cleanCopy(root, cfg, 'HEAD', { variant: 'audit', transform: (d) => {
     for (const f of audit.code) {
       const dts = path.join(iface.dir, `${f}.d.ts`);
-      const text = /\.sql$/.test(f) ? '' : stubFor(fs.existsSync(dts) ? fs.readFileSync(dts, 'utf8') : '', f);
+      const text = /\.sql$/.test(f) ? '' : stubFor(fs.existsSync(dts) ? fs.readFileSync(dts, 'utf8') : '', f, fs.readFileSync(path.join(root, f), 'utf8'));
       fs.writeFileSync(path.join(d, f), text);
     }
     for (const f of audit.tests) fs.rmSync(path.join(d, f), { force: true });
@@ -1199,6 +1331,16 @@ function cmdStart(args) {
     if (!area.length) die('an audit needs --area "<globs>" naming the code to check, e.g. --area "lib/invoices/**"');
     audit = { area, ...computeSealed(root, loadConfig(root), area) };
     if (!audit.code.length) die(`no app code matches --area ${area.join(' ')}`);
+    // Existing tests that exercise the code indirectly (through the server, say) describe today's behaviour too.
+    // --seal-tests names more of them to hide.
+    const extra = (typeof args['seal-tests'] === 'string' ? args['seal-tests'] : '').split(/[,\s]+/).filter(Boolean);
+    if (extra.length) {
+      const m = makeMatcher(extra);
+      const more = listTrackedAndNew(root).filter((f) => m(f) && TEST_FILE_RE.test(f));
+      if (!more.length) die(`no test files match --seal-tests ${extra.join(' ')}`);
+      audit.tests = [...new Set([...audit.tests, ...more])].sort();
+      audit.sealTests = extra;
+    }
     writeJSON(path.join(dir, 'audit.json'), audit);
   }
   git(root, ['update-ref', '-d', FROZEN_REF], { allowFail: true }); // a new run starts unfrozen
@@ -2811,6 +2953,7 @@ usage: node ti.mjs <command>
   triage "<request>" [--files a,b]   decide: high, low or skip
   start <slug> --brief F    begin a feature run (--risk high|low)
   start <slug> --audit --area "<globs>" --brief F   audit code that already exists (it's hidden from the rules and test writers)
+                            [--seal-tests "<globs>"]  also hide existing tests that exercise it indirectly (e.g. through the server)
   interface                 write the audited code's names and types (no bodies) to .test-integrity/tmp/interface/
   audit-try [files]         run tests against stubs of the audited code (the real code stays hidden)
   freeze-rules              lock the rules after the rules + gaps agents
