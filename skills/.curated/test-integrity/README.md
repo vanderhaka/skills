@@ -13,6 +13,8 @@ When Claude builds, changes or fixes a feature, separate agents do separate jobs
 
 You get one plain-English verdict: READY, READY WITH GAPS, or NOT READY.
 
+**Checking code that already exists (audit mode).** Ask it to review or audit existing code. The rules and tests are then written by agents who can't see that code: a hook blocks reading or searching it, its copies and build output. Test writers get only the code's names and types, and try their tests against stand-ins that throw. The tests are locked, run once against the real code, and a judge gives every failure a verdict: bug, rule wrong or test wrong. See `references/audit-mode.md`.
+
 It decides the risk itself. It skips cosmetic changes, runs a light version for normal work, and runs the full version for money, client data, logins, automated emails and deleting data. It only stops to ask about decisions where a wrong guess could really hurt.
 
 ## What it adds to a repo
@@ -35,13 +37,15 @@ The first time it runs in a repo, it opens a separate "Add test-integrity" PR wi
 
 - `SKILL.md`: instructions for the agent
 - `scripts/ti.mjs`: the tool, one file with no dependencies
+- `references/audit-mode.md`: how audit mode works and what it can't stop
 
 ## How it was tested
 
 It was tested on a real Next.js and Supabase app:
 
 - A real feature run: 75 rules and 131 tests.
+- A real audit of existing code: 39 rules and 227 tests written blind. All 227 reached the code (they failed against the stand-ins), and 37 of 39 planted bugs were caught.
 - Blind reviewers passed the honest build and rejected a faked one.
-- Red-team agents tried to cheat. Every bypass they found is now a regression case: 221 hook cases and 30 git-history scenarios.
-- More than 600 real agent commands were replayed, with 0 false alarms on honest work.
+- Red-team agents tried to cheat. Every bypass they found is now a regression case: 221 hook cases, 122 audit hook cases and 45 git-history scenarios.
+- More than 700 real agent commands were replayed. On honest work there was 1 false alarm, kept on purpose: unpacking a copy of the repo, which can't be checked before it runs.
 - Several rounds of Codex review.

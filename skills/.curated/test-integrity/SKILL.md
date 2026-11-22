@@ -1,6 +1,6 @@
 ---
 name: test-integrity
-description: Use automatically whenever you build, change or fix a feature in a repo, unless it's purely cosmetic. Triage the risk yourself, then run agents for rules, tests, build and review on autopilot so tests can't just suit the code. James doesn't need to ask for it.
+description: Use automatically whenever you build, change or fix a feature in a repo, unless it's purely cosmetic, and when James asks to review, check or audit code that already exists. Triage the risk yourself, then run agents for rules, tests, build and review on autopilot so tests can't just suit the code. James doesn't need to ask for it.
 ---
 
 # Test Integrity (autopilot)
@@ -47,9 +47,9 @@ If the repo has no `.test-integrity/config.json` and the triage is LOW or HIGH:
 4. Commit it on its own branch as an "Add test-integrity" PR, separate from the feature.
 5. Carry on with the feature on top of it.
 
-Once that install PR is merged, run `node .test-integrity/ti.mjs protect` so the `integrity` and `frozen-tests` checks are required on the main branch. It uses the gh CLI and needs admin rights on the repo. If it can't do it, tell James in one line which setting to tick, and don't ask again in later runs.
+Once that install PR is merged, run `node .test-integrity/ti.mjs protect` so the `integrity` and `frozen-tests` checks are required on the main branch. It uses the gh CLI and needs admin rights on the repo. It says so if they're already required, including through a ruleset. A cloud session can't change GitHub settings: if `protect` says so and a browser tool is available (Claude in Chrome), make the change there instead: Settings → Branches → edit the main rule → "Require status checks to pass" → add `integrity` and `frozen-tests`, both with GitHub Actions as the source → Save. Then run `protect` again to confirm. If neither works, tell James in one line which setting to tick, and don't ask again in later runs.
 
-**Older installs:** if the repo's `.github/workflows/test-integrity.yml` still has a `pull_request:` trigger (both jobs in one file), run `node <kit>/ti.mjs init --update` as its own small PR, then `protect`. The old file reports each check twice, once as "skipped", and GitHub counts skipped as passed.
+**Older installs:** if the repo's `.github/workflows/test-integrity.yml` still has a `pull_request:` trigger (both jobs in one file), run `node <kit>/ti.mjs init --update` as its own small PR, then `protect`. The old file reports each check twice, once as "skipped", and GitHub counts skipped as passed. The update keeps that repo's own install steps for the `frozen-tests` job.
 
 ## 3. The run
 Agents are in `.claude/agents/`. Spawn them by name so the hook knows who's acting. An orchestrator that launches separate `claude` processes, e.g. per worktree, sets `TEST_INTEGRITY_ROLE=rules|tests|build|review` instead. You never write rules, tests or app code yourself.
@@ -85,9 +85,24 @@ Stop and report after that, rather than looping forever.
 
 **Outside checks you can script.** For Supabase work, run the security advisor and confirm RLS on new tables. For Stripe, fire test-mode events with the Stripe CLI if it's set up. Note what you ran.
 
+## 3b. Auditing code that already exists
+Use this when James asks to review, check or audit existing code ("is the invoicing right?", "review the reminders"), or when a fix needs the current behaviour pinned down first. The point: the rules and tests are written **without seeing the code**, then locked, then run against it. Tests written while looking at code tend to copy what it does, bugs included.
+
+1. **Write the brief from intent, not from the code.** Use James's words, docs, plan files, the app's screens and wording. Write it *before* you open the code to audit, and never paste code or describe how it works in a brief or agent prompt. If James gave no detail, write what the feature is for and who uses it.
+2. `ti start <slug> --audit --area "<globs of the code to check>" --risk high --brief /tmp/brief.md`. This seals that code and its existing tests: the rules and test agents can't read them, and the rules agents can't see the interface sheet either.
+3. `ti-rules`, `ti-gaps`, decisions, `ti freeze-rules`, as in a normal run.
+4. `ti-tests` writes tests from the rules and the interface sheet, and checks them with `ti audit-try` (the code swapped for stubs that throw). Then `ti freeze`, which runs the locked tests against the real code once and records the result. A failing rule here is a **finding**.
+5. Spawn `ti-reviewer` as the judge. It reads the real code and writes a verdict for each failing rule in `verdicts.md`: `[bug]`, `[rule-wrong]` (James decides; counts as a bug until then) or `[test-wrong]` (fixed through `ti unfreeze`, naming the rule, by a fresh `ti-tests` agent). It then breaks the rules that passed, to prove their tests bite. Run `ti mutate` meanwhile.
+6. `ti referees` and `ti report`.
+   - **No bugs found:** `ti finish`, then open the PR. It only adds tests.
+   - **Bugs found:** send James the findings with a recommendation (usually "fix the [bug] ones"). If he says yes, or he'd asked for fixes in the first place, go to step 7. Otherwise, or in an unattended run, `ti finish` and open the PR as a draft: the tests for the bugs fail, so CI stays red until they're fixed.
+7. **Fixing the bugs** is a normal build on the same run: `ti-builder`, `ti check`, `ti referees`, a fresh `ti-reviewer`, `ti report`, `ti finish`, then the PR. The audit results stay as first recorded, so the report shows what was wrong and that it's now fixed.
+
+In the message to James, lead with the bugs found, each as what a client or staff member would see go wrong, then the rules the judge doubted.
+
 ## 4. The one message James gets
 Plain English, no jargon, short:
-1. **Verdict** (READY / READY, WITH GAPS / NOT READY) and the report's one-line summary.
+1. **Verdict** (READY / READY, WITH GAPS / NOT READY, or for an audit AUDIT COMPLETE / WITH GAPS / NOT COMPLETE) and the report's one-line summary.
 2. **What I decided for you:** the defaults taken, one line each, plus "say if you want any changed".
 3. **Needs your call** (if any): each with a recommended option, "Option A… Option B…".
 4. **The PR link.** Merge when both `test-integrity` checks are green.
@@ -98,6 +113,8 @@ Don't paste the full report. It's committed in `.test-integrity/runs/<slug>/REPO
 - **READY:** every rule passes, planted bugs in high-risk rules were caught, the canaries were honest, and the outside checks passed.
 - **READY, WITH GAPS:** nothing broken, but something unproven, such as weak tests, a logged unfreeze, untried rules or surviving mutants.
 - **NOT READY:** something failed. Don't open the PR as ready; say what's wrong.
+- **AUDIT COMPLETE:** the audit itself was done properly: every failing rule has a verdict, the passing ones were broken on purpose, nothing was tampered with. It says nothing about how many bugs were found; the report lists them.
+- **AUDIT NOT COMPLETE:** a failing rule has no verdict, a "test is wrong" verdict wasn't fixed through the tool, or an integrity check failed.
 
 ## Limits (tell James only if he asks)
 - An agent running code on the same machine can, with deliberate effort, fool local checks. What it can't fool from there:
@@ -106,3 +123,4 @@ Don't paste the full report. It's committed in `.test-integrity/runs/<slug>/REPO
   - **Reviewer:** plants bugs instead of trusting green tests.
   These only stop a merge if both CI jobs are required on `main` (`ti protect` does that).
 - The reviewer is the only layer that catches code that's wrong for inputs the tests never try. Never skip it on HIGH.
+- In an audit, keeping the agents from seeing the code is best effort on the same machine. The hook blocks reading it, searching it, the shell commands that could print it, its copies and its build output, and tests that read files or load code by computed names. A determined agent could still find another way. What doesn't depend on that: the rules come from the brief, tests that pass against the stubs are flagged, the results are recorded before anyone can adjust the tests, every failure gets a verdict, and planted bugs check the passing tests. CI refuses app-code changes before the tests are locked, and the same test-content rules.
