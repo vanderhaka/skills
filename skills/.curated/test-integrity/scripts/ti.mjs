@@ -421,7 +421,16 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   const readdir = fs.readdirSync;
   // Calls that create, change or remove files, so a missing file still counts.
   const WRITES = /^(?:write|append|mkdir|mkdtemp|copyFile|cp|rename|link|symlink|createWriteStream|rm|rmdir|unlink|truncate|chmod|lchmod|chown|lchown|utimes|lutimes)/;
-  const writes = (name, args) => WRITES.test(name) || (/^open/.test(name) && !(args[1] == null || args[1] === 'r' || args[1] === 'rs' || args[1] === 'sr' || args[1] === fs.constants.O_RDONLY));
+  // Any call that opens a file can be told to write with a flag ('w+' truncates): open's second argument, readFile's
+  // options.flag, a stream's options.flags. Only read-only flags count as a read.
+  const C = fs.constants;
+  const readOnly = (f) => f == null || f === 'r' || f === 'rs' || f === 'sr' || (typeof f === 'number' && (f & (C.O_WRONLY | C.O_RDWR | C.O_CREAT | C.O_TRUNC | C.O_APPEND)) === 0);
+  const flagOf = (name, args) => {
+    if (/^open(?:Sync)?$/.test(name)) return args[1];
+    const o = args.slice(1).find((x) => x !== null && typeof x === 'object');
+    return o ? (o.flag !== undefined ? o.flag : o.flags) : undefined;
+  };
+  const writes = (name, args) => WRITES.test(name) || !readOnly(flagOf(name, args));
   // A folder that holds the repo or the tool's copies: removing, moving, copying or locking it reaches the real code.
   const DESTROYS = /^(?:rm|rmdir|rename|cp|chmod|lchmod|chown|lchown)(?:Sync)?$/;
   const contains = (n, x) => x === n || x.startsWith(n === '/' ? '/' : n + '/');
