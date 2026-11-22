@@ -2114,7 +2114,7 @@ function cmdBreakit(args) {
   // A bug planted in a workspace package only reaches the tests once that package is rebuilt.
   const inPackage = (cfg.prepare || []).length > 0 && Object.values(workspacePackages(where)).some((d) => abs.startsWith(path.join(where, d) + path.sep));
   const rebuild = () => { for (const c of cfg.prepare) { const r2 = runShell(root, c, { cwd: where, timeoutMs: 20 * 60 * 1000 }); if (r2.code !== 0) return r2.out.slice(-1500); } return null; };
-  let buildError = null, restoreBuildError = null;
+  let buildError = null, restoreBuildError = null, restored = false;
   try {
     fs.writeFileSync(abs, broken);
     if (inPackage) buildError = rebuild();
@@ -2123,11 +2123,13 @@ function cmdBreakit(args) {
     restore();
     for (const c of canaries) { try { fs.rmSync(path.join(where, c.rel), { force: true }); } catch {} } // also when the run never started
     if (inPackage) restoreBuildError = rebuild();
+    // Check the file is back while still holding the copy, before another planted bug can go in.
+    restored = sha(fs.readFileSync(abs, 'utf8')) === originalHash;
     unlock();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }
-  if (sha(fs.readFileSync(abs, 'utf8')) !== originalHash) die(`could not restore ${rel}. Check it by hand.`);
+  if (!restored) die(`could not restore ${rel}. Check it by hand.`);
   if (restoreBuildError) die(`restored ${rel}, but rebuilding its package failed. Delete the clean copy (${where}) before the next check.\n${restoreBuildError}`);
   if (buildError) die(`the planted change stops the package building, so it proves nothing about the tests. Plant a change that still builds.\n${buildError}`);
 
