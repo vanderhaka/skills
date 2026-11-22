@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import { createRequire } from 'node:module';
@@ -655,12 +655,47 @@ function lockDir(lock) {
   return () => { if (held) { held = false; try { fs.rmSync(lock, { recursive: true, force: true }); } catch {} } };
 }
 
+// Take a lock if it's free (or left behind by a process that has exited, or older than an hour); null if a live
+// process holds it. Returns the release function.
+function tryLockDir(lock) {
+  for (let i = 0; i < 2; i++) {
+    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'pid'), String(process.pid)); let held = true; return () => { if (held) { held = false; try { fs.rmSync(lock, { recursive: true, force: true }); } catch {} } }; } catch {}
+    let alive = true;
+    try { process.kill(Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8')), 0); }
+    catch (e) { alive = e.code === 'EPERM' || (e.code === 'ENOENT' && (() => { try { return Date.now() - fs.statSync(lock).mtimeMs < 10000; } catch { return false; } })()); }
+    try { if (!alive || Date.now() - fs.statSync(lock).mtimeMs > 60 * 60 * 1000) { fs.rmSync(lock, { recursive: true, force: true }); continue; } } catch {}
+    return null;
+  }
+  return null;
+}
+
+// Planted bugs run in parallel, each in its own copy of the commit ("slots"). Slot 0 is the copy the outside checks,
+// verify and mutate use, so a planted bug never runs in a copy another check is using. Waits for a free slot.
+function plantSlots(cfg, args) {
+  const n = Number(args.slots || process.env.TI_BREAKIT_SLOTS || cfg.breakitSlots);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 16) : Math.max(1, Math.min(4, Math.floor(os.cpus().length / 2)));
+}
+function acquireCopy(root, cfg, args) {
+  if (args['in-place']) return { where: root, release: () => {} };
+  const slots = plantSlots(cfg, args);
+  for (let waited = 0; ; waited += 2) {
+    for (let k = 0; k < slots; k++) {
+      // Build a slot's copy only when the ones before it are busy.
+      const where = k === 0 ? verifyDir(root, cfg, args) : cleanCopy(root, cfg, 'HEAD', { slot: k });
+      const release = tryLockDir(`${where}.use.lock`);
+      if (release) return { where, release };
+    }
+    if (waited > 60 * 60) die('timed out waiting for a free copy of the code to plant a bug in');
+    spawnSync('sleep', ['2']);
+  }
+}
+
 // A fresh copy of the committed code (git archive of HEAD) with dependency folders linked in.
 // Verdict commands run here, so uncommitted or hidden changes in the working tree can't affect them.
 function cleanCopy(root, cfg, ref = 'HEAD', opts = {}) {
   const head = git(root, ['rev-parse', ref]);
   const baseDir = path.join(os.tmpdir(), `ti-${opts.variant || 'clean'}-${sha(root).slice(0, 10)}`);
-  const dir = path.join(baseDir, head.slice(0, 12));
+  const dir = path.join(baseDir, head.slice(0, 12) + (opts.slot ? `-s${opts.slot}` : ''));
   // Two commands at once (e.g. two test writers running audit-try) must not build the same copy over each other.
   const lock = `${dir}.lock`;
   let haveLock = false;
@@ -699,7 +734,7 @@ function cleanCopy(root, cfg, ref = 'HEAD', opts = {}) {
     }
     fs.writeFileSync(path.join(dir, '.ti-ready'), head);
     const dayAgo = Date.now() - 24 * 3600 * 1000;
-    for (const old of fs.readdirSync(baseDir)) { try { if (old !== head.slice(0, 12) && !old.endsWith('.lock') && fs.statSync(path.join(baseDir, old)).mtimeMs < dayAgo) fs.rmSync(path.join(baseDir, old), { recursive: true, force: true }); } catch {} }
+    for (const old of fs.readdirSync(baseDir)) { try { if (!old.startsWith(head.slice(0, 12)) && !old.endsWith('.lock') && !fs.existsSync(path.join(baseDir, `${old}.use.lock`)) && fs.statSync(path.join(baseDir, old)).mtimeMs < dayAgo) fs.rmSync(path.join(baseDir, old), { recursive: true, force: true }); } catch {} }
   }
   } finally { if (haveLock) fs.rmSync(lock, { recursive: true, force: true }); }
   return dir;
@@ -1923,8 +1958,10 @@ function cmdCheck(args, { quiet = false } = {}) {
       } else if (prot.length && (frozen || appSeen)) {
         const reason = (msg.match(/ti-unfreeze:\s*(.+)/) || [])[1];
         const slug = (subject.match(/^ti\(([^)]+)\): refreeze tests/) || [])[1];
+        // A refreeze after several unfreezes carries their reasons joined by " | "; each one must be in the log.
+        const logText = slug && reason ? gitShow(root, c, `.test-integrity/runs/${slug}/exceptions.md`) || '' : '';
         const logged = slug && files.includes(`.test-integrity/runs/${slug}/exceptions.md`) && reason
-          && (gitShow(root, c, `.test-integrity/runs/${slug}/exceptions.md`) || '').includes(reason.trim().slice(0, 40));
+          && reason.split(' | ').every((part) => logText.includes(part.trim().slice(0, 40)));
         if (reason && logged) exceptions.push(`Commit ${short} changed frozen tests or rules. Logged reason: ${reason.trim()}`);
         else if (reason) fails.push(`Commit ${short} claims a test unfreeze ("${reason.trim().slice(0, 60)}") that the tool never recorded. Only \`ti unfreeze\` + \`ti freeze\` can do this.`);
         else if (frozen) fails.push(`Commit ${short} changes locked files after the tests were frozen: ${prot.slice(0, 5).join(', ')}`);
@@ -2160,11 +2197,15 @@ function cmdBreakit(args) {
   const cfg = loadConfig(root);
   const state = loadState(root);
   if (args.replay) return replayBreaks(root, cfg, state, args);
+  if (args['spec-env']) {
+    // A replay worker: the planted bug comes from the environment, so find/replace text needs no quoting.
+    try { const sp = JSON.parse(process.env.TI_BREAKIT_SPEC || ''); Object.assign(args, { rule: sp.rule, file: sp.file, find: sp.find, replace: sp.replace, note: sp.note, all: sp.all, 'replay-of': sp.replayOf }); } catch { die('breakit --spec-env needs TI_BREAKIT_SPEC'); }
+  }
   if (!args.rule || !args.file || typeof args.find !== 'string' || typeof args.replace !== 'string') {
     die('usage: breakit --rule R7 --file src/x.ts --find "<exact code>" --replace "<broken code>" [--note "..."]   or   breakit --replay [--rule R7,R8]');
   }
   let out;
-  try { out = plantBug(root, cfg, state, { rule: args.rule, file: args.file, find: args.find, replace: args.replace, note: args.note, all: Boolean(args.all), full: Boolean(args.full) }, args); } catch (e) { if (e instanceof PlantSkip) die(e.message); throw e; }
+  try { out = plantBug(root, cfg, state, { rule: args.rule, file: args.file, find: args.find, replace: args.replace, note: typeof args.note === 'string' ? args.note : '', all: Boolean(args.all), full: Boolean(args.full), replayOf: typeof args['replay-of'] === 'string' ? args['replay-of'] : undefined }, args); } catch (e) { if (e instanceof PlantSkip) die(e.message); throw e; }
   const { entry, tail, rel } = out;
   const rule = entry.rule;
   const say = {
@@ -2186,21 +2227,21 @@ function plantBug(root, cfg, state, spec, args) {
   if (classify(cfg, rel) !== 'app') throw new PlantSkip(`${rel} is a test or locked file. Break-its change app code only.`);
   const subset = spec.full ? [] : testFilesForRules(root, cfg, [rule]);
   if (!spec.full && subset.length === 0) throw new PlantSkip(`no test file mentions [${rule}]`);
-  const where = verifyDir(root, cfg, args);
+  const { where, release: unlock } = acquireCopy(root, cfg, args);
   const abs = path.join(where, rel);
   // Read the file from the commit, not the copy: another planted bug may be in the copy right now.
   let original;
-  try { original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }) : fs.readFileSync(abs, 'utf8'); } catch { throw new PlantSkip(`${rel} isn't in the current commit`); }
+  const skip = (msg) => { unlock(); throw new PlantSkip(msg); };
+  try { original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }) : fs.readFileSync(abs, 'utf8'); } catch { skip(`${rel} isn't in the current commit`); }
   const occurrences = original.split(find).length - 1;
-  if (occurrences === 0) throw new PlantSkip(`--find text not found in ${rel}`);
-  if (occurrences > 1 && !spec.all) throw new PlantSkip(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
+  if (occurrences === 0) skip(`--find text not found in ${rel}`);
+  if (occurrences > 1 && !spec.all) skip(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
   const broken = spec.all ? original.split(find).join(replace) : original.replace(find, () => replace);
-  if (broken === original) throw new PlantSkip('replacement made no change');
+  if (broken === original) skip('replacement made no change');
   const originalHash = sha(original);
 
   let res;
-  // Planted bugs share one copy of the code with the other checks, so they take turns.
-  const unlock = holdCopy(root, where);
+  // The copy this planted bug uses is held (acquireCopy) until the code is back, so nothing else runs in it meanwhile.
   const restore = () => { fs.writeFileSync(abs, original); };
   const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
@@ -2241,21 +2282,23 @@ function plantBug(root, cfg, state, spec, args) {
 
   const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find, replace, ...(spec.all ? { all: true } : {}), note: spec.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length, ...(spec.replayOf ? { replayOf: spec.replayOf } : {}) };
   if (state.feature) {
+    // Several planted bugs can finish at once (parallel copies), so the results file is updated under a lock.
     const p = path.join(liveDir(root, state.feature), 'breakit.json');
-    const list = readJSON(p, []);
-    list.push(entry);
-    writeJSON(p, list);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    const done = lockDir(`${p}.lock`);
+    try { const list = readJSON(p, []); list.push(entry); writeJSON(p, list); } finally { done(); }
   }
   return { entry: { ...entry, canary: res.canary }, tail: res.tail || '', rel };
 }
 
 // After the code changes (an audit's fixes, say), every earlier planted bug is from older code and no longer counts.
-// Replay plants each one again on the current code; one whose code has moved on is listed so a fresh one can be planted.
-function replayBreaks(root, cfg, state, args) {
+// Replay plants each one again on the current code, several at once (--jobs, default the number of copies a planted
+// bug can use); one whose code has moved on is listed so a fresh one can be planted.
+async function replayBreaks(root, cfg, state, args) {
   if (!state.feature) die('no active run');
   const list = readJSON(path.join(liveDir(root, state.feature), 'breakit.json'), []);
   const { staleBreak } = makeStaleness(root);
-  const only = typeof args.rule === 'string' ? new Set(args.rule.split(',').map((s) => s.trim()).filter(Boolean)) : null;
+  const only = typeof args.rule === 'string' ? new Set(args.rule.split(',').map((x) => x.trim()).filter(Boolean)) : null;
   const key = (b) => JSON.stringify([b.rule, b.file, b.find, b.replace, Boolean(b.all)]);
   const current = new Set(list.filter((b) => !staleBreak(b)).map(key));
   const todo = []; const seen = new Set();
@@ -2265,21 +2308,40 @@ function replayBreaks(root, cfg, state, args) {
     seen.add(k); todo.push(b);
   }
   if (!todo.length) { console.log('Nothing to replay: every planted bug was tried on the current code.'); return; }
-  const tally = {}; const skipped = [];
-  todo.forEach((b, i) => {
-    let entry;
-    try { ({ entry } = plantBug(root, cfg, state, { rule: b.rule, file: b.file, find: b.find, replace: b.replace, note: b.note, all: Boolean(b.all), replayOf: b.commit }, args)); } catch (e) {
-      if (!(e instanceof PlantSkip)) throw e;
-      skipped.push(`${b.rule} (${b.note || b.file}): ${e.message.split('\n')[0]}`);
-      console.log(`[${i + 1}/${todo.length}] SKIPPED  ${b.rule}: ${e.message.split('\n')[0]}`);
-      return;
-    }
-    tally[entry.verdict] = (tally[entry.verdict] || 0) + 1;
-    console.log(`[${i + 1}/${todo.length}] ${entry.verdict.toUpperCase()}  ${b.rule}: ${b.note || b.file}${b.verdict !== entry.verdict ? ` (was ${b.verdict})` : ''}`);
-    if (entry.verdict === 'rigged') die(`the test runner reported a must-fail canary as passing (${entry.canary}). Test results can't be trusted; stopped the replay.`);
+  const jobs = Math.max(1, Math.min(Number(args.jobs) || plantSlots(cfg, args), 16, todo.length));
+  // Build the copies first, one at a time, so the workers don't all build at once.
+  cleanCopy(root, cfg);
+  for (let k = 1; k < jobs; k++) cleanCopy(root, cfg, 'HEAD', { slot: k });
+  console.log(`Replaying ${todo.length} planted bug(s), ${jobs} at a time.`);
+  const tally = {}; const skipped = []; let rigged = null; let next = 0; let done = 0;
+  const say = { CAUGHT: 'caught', PARTIAL: 'caught-elsewhere', MISSED: 'missed', INCONCLUSIVE: 'inconclusive', RIGGED: 'rigged' };
+  const runOne = (b) => new Promise((resolve) => {
+    const spec = { rule: b.rule, file: b.file, find: b.find, replace: b.replace, note: b.note || '', all: Boolean(b.all), replayOf: b.commit };
+    const child = spawn(process.execPath, [SELF, 'breakit', '--spec-env', '--slots', String(jobs)], { cwd: root, env: { ...process.env, TI_BREAKIT_SPEC: JSON.stringify(spec) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = ''; let err = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { err += d; });
+    child.on('close', (code) => {
+      done += 1;
+      const word = (out.match(/^(CAUGHT|PARTIAL|MISSED|INCONCLUSIVE|RIGGED)\b/m) || [])[1];
+      if (code === 0 && word) {
+        const verdict = say[word];
+        tally[verdict] = (tally[verdict] || 0) + 1;
+        if (verdict === 'rigged') rigged = out.split('\n').find((l) => l.startsWith('RIGGED')) || 'a canary passed';
+        console.log(`[${done}/${todo.length}] ${word}  ${b.rule}: ${b.note || b.file}${b.verdict !== verdict ? ` (was ${b.verdict})` : ''}`);
+      } else {
+        const why = (err.replace(/^ti: /, '').split('\n')[0] || `exit ${code}`).trim();
+        skipped.push(`${b.rule} (${b.note || b.file}): ${why}`);
+        console.log(`[${done}/${todo.length}] SKIPPED  ${b.rule}: ${why}`);
+      }
+      resolve();
+    });
   });
+  const worker = async () => { while (!rigged && next < todo.length) await runOne(todo[next++]); };
+  await Promise.all(Array.from({ length: jobs }, worker));
+  if (rigged) die(`the test runner reported a must-fail canary as passing (${rigged}). Test results can't be trusted; stopped the replay.`);
   console.log(`Replayed ${todo.length - skipped.length} of ${todo.length}: ${Object.entries(tally).map(([v, n]) => `${n} ${v}`).join(', ') || 'none'}.`);
-  if (skipped.length) console.log(`Couldn't replay ${skipped.length}, so plant a fresh bug on these rules instead:\n${skipped.map((s) => `  ${s}`).join('\n')}`);
+  if (skipped.length) console.log(`Couldn't replay ${skipped.length}, so plant a fresh bug on these rules instead:\n${skipped.map((x) => `  ${x}`).join('\n')}`);
 }
 
 function cmdMutate(args = {}) {
@@ -3472,7 +3534,7 @@ usage: node ti.mjs <command>
   check [--base ref]        integrity checks (also run in CI)
   referees                  typecheck, lint, build, full suite
   breakit --rule R --file F --find X --replace Y [--note N]
-  breakit --replay [--rule R7,R8]   plant the earlier bugs again on the current code
+  breakit --replay [--rule R7,R8] [--jobs N]   plant the earlier bugs again on the current code, N at a time
   mutate [--whole-files]    Stryker on the lines the builder changed (incremental)
   verify [--base ref]       run the branch's frozen tests with canaries (CI)
   report [slug]             plain-English report

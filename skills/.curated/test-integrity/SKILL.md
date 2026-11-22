@@ -74,6 +74,8 @@ Agents are in `.claude/agents/`. Spawn them by name so the hook knows who's acti
   - If James is around, ask them all in **one** short message: each with a recommended answer, then "Reply 'go' to accept all."
   - If he doesn't answer, or this is an unattended run, keep the safer default *only if it's the cautious option* (doesn't send, doesn't charge, doesn't open access, doesn't delete). Otherwise build everything else, leave that one behaviour switched off, and flag it at the top of the final message.
 
+**Planted bugs run in parallel.** Each `breakit` takes its own copy of the code: up to half the machine's CPU cores, at most 4, or `breakitSlots` in `.test-integrity/config.json`. So two reviewers and a `breakit --replay` (which takes `--jobs N`) don't wait for each other.
+
 **When the builder says a test is wrong.** Don't let it work round it. Spawn a fresh `ti-tests` agent to judge. If the test really is wrong, run `ti unfreeze --reason "<test, rule, why>"`, have that agent fix it, then `ti freeze`. Decide this yourself; it shows in the report.
 
 **When something fails:**
