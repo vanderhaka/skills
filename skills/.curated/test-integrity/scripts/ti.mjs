@@ -934,6 +934,8 @@ Also read every test in this audit. If one reads files, runs commands, loads cod
 
 Default to [bug]. Use [rule-wrong] only with evidence of the intended behaviour, not because the code does something else; James decides those, and until he does they count as bugs. A [test-wrong] verdict only counts once the test is fixed through \`ti unfreeze\` (naming the rule) by a blind test writer and refrozen. Then break-it the rules that passed, as above.
 
+In an audit, a bug you find in the code beyond the failing rules (a passing rule whose tests don't try the case) goes in review.md as \`- [bug] <what a real person sees go wrong>. Rule R7. Evidence: ...\`; it's a finding, not a problem with the audit. Keep [blocking] for problems with the tests or the process (a test that reaches outside normal imports, a test that can't fail).
+
 In an audit, keep every copy of the code, probe and planted-bug script in a folder under the system temp folder whose name starts with \`ti-review-\` (for example \`/tmp/ti-review-<slug>/\`). The blind test writers can't read those folders, and they may need to fix a test later. For a [test-wrong] verdict, also write the fix as plain instructions a writer who can't see the code can follow (what to set up or check differently), without quoting the code.
 `,
 };
@@ -2250,7 +2252,12 @@ function cmdReport(args) {
   };
   const staleBreaks = breaks.filter(staleBreak);
   if (staleBreaks.length && staleBreaks.length === breaks.length) staleGaps.push(`All ${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run the break-its again.`);
-  else if (staleBreaks.length) staleGaps.push(`${staleBreaks.length} planted-bug result(s) are for rules whose tests or code changed since (${[...new Set(staleBreaks.map((b) => b.rule))].join(', ')}), so they don't count. Run those again.`);
+  else if (staleBreaks.length) {
+    // Rules planted again since then have current results; only the others need a rerun.
+    const fresh = new Set(breaks.filter((b) => !staleBreak(b)).map((b) => b.rule));
+    const redo = [...new Set(staleBreaks.map((b) => b.rule))].filter((r) => !fresh.has(r));
+    if (redo.length) staleGaps.push(`Planted-bug results for ${redo.join(', ')} are from before their tests or code changed, so they don't count. Run those again.`);
+  }
   breaks = breaks.filter((b) => !staleBreak(b));
   if (mut && staleSince(mut.commit)) { staleGaps.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
   // The cold review only counts for the commit it names on its first line.
@@ -2337,6 +2344,8 @@ function cmdReport(args) {
     if (preF) gaps.push(`${preF.preexisting} test(s) elsewhere in the repo were already failing before this run. Not caused by this change.`);
   }
   const blocking = reviewText ? reviewText.split('\n').filter((l) => /\[blocking\]/i.test(l)) : [];
+  // In an audit, a bug the reviewers find in the code beyond the failing rules is a finding, written as [bug].
+  const reviewBugs = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[bug\]/i.test(l)).map((l) => l.replace(/^\s*-\s*\[bug\]\s*/i, '')) : [];
   const reviewNotes = reviewText ? reviewText.split('\n').filter((l) => /^\s*-\s*\[note\]/i.test(l)) : [];
   if (reviewStale) gaps.push(reviewStale);
   else if (!reviewText && meta.risk === 'high') gaps.push('No cold review was written.');
@@ -2345,10 +2354,13 @@ function cmdReport(args) {
   if (untried.length) gaps.push(`High-risk rules never broken on purpose, so it's unproven their tests bite: ${untried.join(', ')}.`);
   if (meta.audit || state.audit) {
     // In an audit every passing rule was "true before the build"; only say so once, for rules not already listed above.
-    const rest = preTrue.filter((id) => !untried.includes(id));
+    const weakIds = new Set(weak.map((w) => w.split(':')[0]));
+    const rest = preTrue.filter((id) => !untried.includes(id) && !weakIds.has(id));
     if (rest.length) gaps.push(`Rules the existing code passes whose tests were never broken on purpose, so it's unproven they'd catch a bug: ${rest.join(', ')}.`);
   } else if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
-  for (const e of check.exceptions) gaps.push(/updated the test-integrity tool/.test(e) ? `Tool updated during the run: ${e}` : `Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
+  const toolUpdates = check.exceptions.filter((e) => /updated the test-integrity tool/.test(e)).map((e) => (e.match(/^Commit (\S+)/) || [])[1]);
+  if (toolUpdates.length) gaps.push(`The test-integrity tool itself was updated during the run (${toolUpdates.length} commit(s): ${toolUpdates.join(', ')}; tool files only). Check those were deliberate updates.`);
+  for (const e of check.exceptions.filter((x) => !/updated the test-integrity tool/.test(x))) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
   if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
   if (mut && mut.survived + (mut.noCoverage || 0) > 0) gaps.push(`${mut.survived + (mut.noCoverage || 0)} automatic code mutation(s) got past the tests: ${mut.survived} survived and ${mut.noCoverage || 0} weren't covered by any test (score ${mut.score}%).`);
 
@@ -2358,7 +2370,7 @@ function cmdReport(args) {
   const passingRules = rules.filter((r) => (map[r.id] || []).length && !(map[r.id] || []).some((t) => t.status === 'failed')).length;
   const caughtAll = breaks.filter((x) => x.verdict === 'caught').length;
   const summary = [
-    auditRes ? `Audit: ${auditRes.failing.length} of ${auditRes.perRule.length} rules failed against the existing code (${auditFindings.bugs.length} judged a bug).` : '',
+    auditRes ? `Audit: ${auditRes.failing.length} of ${auditRes.perRule.length} rules failed against the existing code (${auditFindings.bugs.length} judged a bug)${reviewBugs.length ? `, and the reviewers found ${reviewBugs.length} more bug(s)` : ''}.` : '',
     ref ? `${passingRules} of ${rules.length} rules pass.` : 'Tests not run yet.',
     breaks.length ? `${caughtAll} of ${breaks.length} planted bugs were caught.` : 'No bugs were planted.',
     reviewText ? (blocking.length ? `The reviewer found ${blocking.length} blocking problem(s).` : 'The reviewer found no blocking problems.') : '',
@@ -2377,6 +2389,7 @@ function cmdReport(args) {
     lines.push(`The tests were written without seeing the code and locked before they ran. On their first run against the code as it was (${String(auditRes.commit).slice(0, 8)}), ${auditRes.passing.length} of ${auditRes.perRule.length} rules passed.`);
     const sect = (title, xs) => { if (xs.length) { lines.push('', `**${title}**`); xs.forEach((x) => lines.push(`- ${x}`)); } };
     sect('Bugs found', auditFindings.bugs);
+    sect("More bugs the reviewers found (the rule's tests pass, but the code is wrong for a case they don't try)", reviewBugs);
     sect('Rules the judge thinks may be wrong (James decides; until then they count as bugs)', auditFindings.ruleWrong);
     sect('Tests the judge found wrong (fixed through a logged unfreeze)', auditFindings.testWrong);
     sect('Failing, not judged yet', auditFindings.unjudged);
