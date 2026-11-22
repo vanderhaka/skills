@@ -2391,7 +2391,7 @@ function cmdReport(args) {
   const blockedOthers = blockedAll.length - blocked.length;
 
   // Evidence only counts for the code it was produced on (see makeStaleness).
-  const { headSha, staleSince, staleBreak } = makeStaleness(root);
+  const { staleSince, staleBreak } = makeStaleness(root);
   const staleNotes = []; // must-fix: the outside checks are required evidence
   const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
   if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
