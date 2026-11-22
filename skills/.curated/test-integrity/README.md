@@ -30,7 +30,7 @@ The first time it runs in a repo, it opens a separate "Add test-integrity" PR wi
 ## Requirements
 
 - Claude Code. The lock relies on its agents and hooks. In Codex, the CI checks still apply but the local lock doesn't.
-- Node 22, git and GitHub Actions. Vitest or Jest as the test runner.
+- Node 22, git and GitHub Actions. Vitest, Jest, or Node's built-in runner (`node --test`) for the tests.
 - `gh` access to this repo to download the tool, unless the skill is installed locally.
 
 ## Files
