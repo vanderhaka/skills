@@ -320,6 +320,42 @@ function runnerExitProblem(root, cfg, files, cwd) {
 
 // Node's built-in test runner (node --test) has no JSON reporter, so the tool brings one. It writes the same shape as
 // Vitest's JSON reporter (testResults[].assertionResults[]), so everything downstream reads it the same way.
+// Loaded into each test file's process under Node's test runner: every test gets its own time limit.
+const NODE_TEST_TIMEOUT = String.raw`'use strict';
+// test-integrity: a time limit on each test of Node's test runner (TI_TEST_TIMEOUT_MS), so a hung test fails on
+// its own instead of stalling its file. The runner's own --test-timeout times whole files.
+(() => {
+  const ms = Number(process.env.TI_TEST_TIMEOUT_MS);
+  if (!(ms > 0) || !process.env.NODE_TEST_CONTEXT || globalThis.__tiTimedTest) return;
+  const Module = require('module');
+  const timed = (fn) => {
+    if (typeof fn !== 'function') return fn;
+    const w = function (...a) {
+      const o = a.findIndex((x) => x !== null && typeof x === 'object');
+      if (o >= 0) { if (a[o].timeout === undefined) a[o] = { ...a[o], timeout: ms }; }
+      else { const f = a.findIndex((x) => typeof x === 'function'); a.splice(f >= 0 ? f : a.length, 0, { timeout: ms }); }
+      return fn.apply(this, a);
+    };
+    for (const k of Reflect.ownKeys(fn)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = fn[k]; } catch {} }
+    if (typeof fn.only === 'function') w.only = timed(fn.only);
+    return w;
+  };
+  const real = require('node:test');
+  const wrapped = timed(real);
+  wrapped.test = timed(real.test); wrapped.it = timed(real.it);
+  Object.defineProperty(globalThis, '__tiTimedTest', { value: wrapped });
+  const load = Module._load;
+  Module._load = function (request) { return request === 'node:test' || request === 'test' ? wrapped : load.apply(this, arguments); };
+  // import ... from 'node:test' goes to a small module that hands out the same timed functions.
+  if (typeof Module.registerHooks === 'function') {
+    const names = Object.keys(real).filter((k) => /^[A-Za-z_$][\w$]*$/.test(k) && k !== 'default');
+    const src = 'const t = globalThis.__tiTimedTest; export default t; ' + names.map((k) => 'export const ' + k + ' = t[' + JSON.stringify(k) + '];').join(' ');
+    const url = 'data:text/javascript,' + encodeURIComponent(src);
+    try { Module.registerHooks({ resolve(spec, ctx, next) { return (spec === 'node:test' || spec === 'test') && !String(ctx.parentURL || '').startsWith('data:') ? { url, shortCircuit: true, format: 'module' } : next(spec, ctx); } }); } catch {}
+  }
+})();
+`;
+
 // Loaded into every Node process of an audit dry run, so a test can't open the audited code's real files.
 const DRY_RUN_GUARD = String.raw`'use strict';
 // test-integrity: loaded into every Node process of an audit dry run (NODE_OPTIONS --require).
@@ -453,9 +489,19 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   }
   const fileArgs = [...files, ...(files.length ? (opts.canaries || []).map((c) => c.rel) : [])].map((f) => JSON.stringify(f)).join(' ');
   let reporter = '';
-  if (cfg.resultsCommand.includes('{nodeReporter}')) { reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER); }
-  const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
-  const r = runShell(root, cmd, { cwd, env: opts.guard ? dryRunGuardEnv(root, cwd, tmp) : {} });
+  const env = {}; const preload = [];
+  if (cfg.resultsCommand.includes('{nodeReporter}')) {
+    reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER);
+    // Node's runner has no limit on a single test, so a hung one would stall its file and the whole run.
+    const limit = path.join(tmp, 'node-test-timeout.cjs'); fs.writeFileSync(limit, NODE_TEST_TIMEOUT);
+    preload.push(limit); env.TI_TEST_TIMEOUT_MS = String(Number(cfg.testTimeoutMs) > 0 ? Number(cfg.testTimeoutMs) : 120000);
+  }
+  if (opts.guard) { const g = dryRunGuardEnv(root, cwd, tmp); preload.push(g.guard); env.TI_GUARD = g.TI_GUARD; }
+  if (preload.length) env.NODE_OPTIONS = [process.env.NODE_OPTIONS, ...preload.map((p) => `--require ${JSON.stringify(p)}`)].filter(Boolean).join(' ');
+  let cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
+  // And a test that leaves a server open would keep its file running after the tests finish.
+  if (reporter && !/--test-force-exit/.test(cmd)) cmd = cmd.replace(/(\bnode(?:\.exe)?\s(?:[^|;&]*?\s)?)--test(?=\s|$)/, '$1--test --test-force-exit');
+  const r = runShell(root, cmd, { cwd, env });
   const json = readJSON(outFile, null);
   try { fs.rmSync(outFile, { force: true }); } catch {}
   for (const c of opts.canaries || []) { try { fs.rmSync(path.join(cwd, c.rel), { force: true }); } catch {} }
@@ -481,8 +527,23 @@ function dryRunGuardEnv(root, copyDir, tmp) {
   const deny = [...new Set([root, ...trees, ...common].map(real))];
   const denyPrefix = [path.join(real(os.tmpdir()), 'ti-')];
   const allow = [real(copyDir), real(tmp)];
-  const prev = process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '';
-  return { NODE_OPTIONS: `${prev}--require ${JSON.stringify(guard)}`, TI_GUARD: JSON.stringify({ deny, denyPrefix, allow }) };
+  return { guard, TI_GUARD: JSON.stringify({ deny, denyPrefix, allow }) };
+}
+
+// A lock held by this process (a folder with its pid in it). Waits while another live process holds it; a lock
+// left by a process that has exited, or older than an hour, is taken over. Returns the release function.
+function lockDir(lock) {
+  for (let waited = 0; ; waited += 2) {
+    try { fs.mkdirSync(lock); fs.writeFileSync(path.join(lock, 'pid'), String(process.pid)); break; } catch {}
+    let alive = true;
+    try { process.kill(Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8')), 0); }
+    catch (e) { alive = e.code === 'EPERM' || (e.code === 'ENOENT' && (() => { try { return Date.now() - fs.statSync(lock).mtimeMs < 10000; } catch { return false; } })()); }
+    try { if (!alive || Date.now() - fs.statSync(lock).mtimeMs > 60 * 60 * 1000) { fs.rmSync(lock, { recursive: true, force: true }); continue; } } catch {}
+    if (waited > 60 * 60) die(`timed out waiting for ${lock}`);
+    spawnSync('sleep', ['2']);
+  }
+  let held = true;
+  return () => { if (held) { held = false; try { fs.rmSync(lock, { recursive: true, force: true }); } catch {} } };
 }
 
 // A fresh copy of the committed code (git archive of HEAD) with dependency folders linked in.
@@ -1900,7 +1961,8 @@ function cmdBreakit(args) {
   if (classify(cfg, rel) !== 'app') die(`${rel} is a test or locked file. Break-its change app code only.`);
   const where = verifyDir(root, cfg, args);
   const abs = path.join(where, rel);
-  const original = fs.readFileSync(abs, 'utf8');
+  // Read the file from the commit, not the copy: another planted bug may be in the copy right now.
+  const original = where !== root ? execFileSync('git', ['show', `HEAD:${rel}`], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) : fs.readFileSync(abs, 'utf8');
   const occurrences = original.split(args.find).length - 1;
   if (occurrences === 0) die(`--find text not found in ${rel}`);
   if (occurrences > 1 && !args.all) die(`--find text appears ${occurrences} times in ${rel}. Make it unique or pass --all.`);
@@ -1909,8 +1971,10 @@ function cmdBreakit(args) {
   const originalHash = sha(original);
 
   let res;
+  // Planted bugs share one copy of the code, so two at once (two reviewers) take turns.
+  const unlock = where !== root ? lockDir(`${where}.breakit.lock`) : () => {};
   const restore = () => { fs.writeFileSync(abs, original); };
-  const onSignal = () => { restore(); process.exit(130); };
+  const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
   const subset = args.full ? [] : testFilesForRules(root, cfg, [rule]);
@@ -1928,6 +1992,7 @@ function cmdBreakit(args) {
     restore();
     for (const c of canaries) { try { fs.rmSync(path.join(where, c.rel), { force: true }); } catch {} } // also when the run never started
     if (inPackage) restoreBuildError = rebuild();
+    unlock();
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
   }
