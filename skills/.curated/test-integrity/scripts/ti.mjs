@@ -358,7 +358,8 @@ const DRY_RUN_GUARD = String.raw`'use strict';
     if (s == null || s.includes('\0')) return false;
     const r = resolved(s); const n = norm(r);
     if (allow.some((a) => under(n, a) || a.startsWith(n + '/'))) return false; // the stub copy, or a folder above it
-    if ((n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n)) return false;
+    // Installed packages can be read, never changed: they're shared with the real checkout and the real run.
+    if (!write && (n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n)) return false;
     if (!deny.some((d) => under(n, d)) && !denyPrefix.some((d) => n.startsWith(d))) return false;
     if (write) return true;
     try { lstat(r); return true; } catch { return false; } // nothing there to read
