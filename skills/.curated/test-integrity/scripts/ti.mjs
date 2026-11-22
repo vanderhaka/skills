@@ -308,11 +308,12 @@ function flattenResults(json) {
 // Vitest can exit with an error (e.g. an unhandled rejection from background code) while its JSON report says
 // every test passed. The main run always exits non-zero because of the planted must-fail canaries, so the exit
 // code is checked on a second, canary-free run of the same test files. Returns a problem, or null if clean.
-function runnerExitProblem(root, cfg, files, cwd) {
+function runnerExitProblem(root, cfg, files, cwd, info = {}) {
   if (!files.length) return null;
   const r = runResults(root, cfg, files, cwd);
   if (r.crashed) return `the test runner produced no results on a second run: ${r.tail.slice(-400)}`;
   const failed = r.tests.filter((t) => t.status === 'failed');
+  info.failedNames = failed.map((t) => t.name);
   if (failed.length) return `${failed.length} test(s) failed on a second run (flaky?): ${failed.slice(0, 5).map((t) => t.name).join('; ')}`;
   if (r.code !== 0) return `the test runner exited with an error (code ${r.code}) even though every test passed. Usually an unhandled error from background code during a test. ${r.tail.slice(-400)}`.trim();
   return null;
@@ -592,6 +593,12 @@ function dryRunGuardEnv(root, copyDir, tmp) {
   const denyPrefix = [path.join(real(os.tmpdir()), 'ti-')];
   const allow = [real(copyDir), real(tmp)];
   return { guard, TI_GUARD: JSON.stringify({ deny, denyPrefix, allow }) };
+}
+
+// The verification copy is shared by planted bugs, the outside checks, verify and mutate: one at a time, so a
+// check never runs while a planted bug is in the copy. Working in the repo itself needs no lock.
+function useCopy(root, where) {
+  return where && where !== root ? lockDir(`${where}.use.lock`) : () => {};
 }
 
 // A lock held by this process (a folder with its pid in it). Waits while another live process holds it; a lock
@@ -1720,6 +1727,11 @@ function gitShow(root, rev, file) {
   return git(root, ['show', `${rev}:${file}`], { allowFail: true });
 }
 
+// The tool's own files: an update of the tool during a run changes nothing about the feature or its tests.
+// The hook wiring (.claude/settings.json) and the config (which test command runs) aren't: changing them can switch
+// the hook off or change what the results say.
+const isToolFile = (f) => f === '.test-integrity/ti.mjs' || f === '.test-integrity/README.md' || /^\.claude\/agents\/ti-[a-z]+\.md$/.test(f) || f.startsWith('.claude/skills/test-integrity/');
+
 function cmdCheck(args, { quiet = false } = {}) {
   const root = requireRoot();
   const cfg = loadConfig(root);
@@ -1787,7 +1799,11 @@ function cmdCheck(args, { quiet = false } = {}) {
       if (wf.length) fails.push(`Commit ${short} changes CI workflows (${wf.slice(0, 3).join(', ')}) during a test-integrity run. A run can't change them; do that in a separate PR.`);
       if (evidence.length && !toolCommit) fails.push(`Commit ${short} changes run evidence (${evidence.slice(0, 3).join(', ')}) outside the tool. Evidence is only written by ti commands.`);
       if (prot.length && app.length) fails.push(`Commit ${short} changes tests/rules and app code together (${prot.slice(0, 3).join(', ')} + ${app.slice(0, 3).join(', ')}). Tests must be committed before the code they test.`);
-      else if (prot.length && (frozen || appSeen)) {
+      else if (prot.length && (frozen || appSeen) && prot.every(isToolFile) && !files.some((f) => !isToolFile(f) && !isRunEvidence(f) && !ignore(f))) {
+        // An update of the tool itself (its script, readme or agent instructions) during a run. CI checks with main's
+        // copy of the tool and reruns the frozen tests itself, so this can't change CI's verdict; it's shown, not failed.
+        exceptions.push(`Commit ${short} updated the test-integrity tool during the run (${prot.slice(0, 4).join(', ')}). Check it was a deliberate update.`);
+      } else if (prot.length && (frozen || appSeen)) {
         const reason = (msg.match(/ti-unfreeze:\s*(.+)/) || [])[1];
         const slug = (subject.match(/^ti\(([^)]+)\): refreeze tests/) || [])[1];
         const logged = slug && files.includes(`.test-integrity/runs/${slug}/exceptions.md`) && reason
@@ -1972,6 +1988,11 @@ function cmdReferees(args = {}) {
   const cfg = loadConfig(root);
   const state = loadState(root);
   const where = verifyDir(root, cfg, args);
+  const unlock = useCopy(root, where);
+  try { return refereesIn(root, cfg, state, args, where); } finally { unlock(); }
+}
+
+function refereesIn(root, cfg, state, args, where) {
   const results = [];
   for (const r of cfg.referees || []) {
     const t0 = Date.now();
@@ -1984,8 +2005,9 @@ function cmdReferees(args = {}) {
   const canaries = where !== root ? plantCanaries(where, cfg, runFiles, runRules) : [];
   const suite = runResults(root, cfg, [], where, { canaries });
   if (state.feature && runFiles.length) { // this run's frozen tests must also leave the runner exiting cleanly
-    const p = runnerExitProblem(root, cfg, runFiles, where);
-    results.push({ name: 'Clean exit (frozen tests)', command: cfg.resultsCommand, pass: !p, tail: p || 'the test runner exited cleanly' });
+    const info = {};
+    const p = runnerExitProblem(root, cfg, runFiles, where, info);
+    results.push({ name: 'Clean exit (frozen tests)', command: cfg.resultsCommand, pass: !p, failedNames: info.failedNames, tail: p || 'the test runner exited cleanly' });
     console.log(`${p ? 'FAIL' : 'PASS'}  Clean exit (frozen tests)${p ? `: ${p}` : ''}`);
   }
   if (suite.canary) results.push({ name: 'Canary (runner honesty)', command: 'hidden must-fail test', pass: false, tail: suite.canary });
@@ -2007,7 +2029,7 @@ function cmdReferees(args = {}) {
   const failed = failedAll.filter((t) => !preexisting.includes(t));
   const suiteOk = !suite.crashed && !suite.canary && failed.length === 0 && suite.tests.length > 0;
   const preNote = preexisting.length ? `; ${preexisting.length} more were already failing before this run (${[...new Set(preexisting.map(relOf))].slice(0, 4).join(', ')})` : '';
-  results.push({ name: 'Test suite', command: cfg.resultsCommand, pass: suiteOk, preexisting: preexisting.length, tail: suite.crashed ? suite.tail : `${suite.tests.length} tests, ${failed.length} failed${failed.length ? ': ' + failed.slice(0, 5).map((t) => t.name).join('; ') : ''}${preNote}` });
+  results.push({ name: 'Test suite', command: cfg.resultsCommand, pass: suiteOk, preexisting: preexisting.length, failedNames: suite.crashed ? undefined : failed.map((t) => t.name), tail: suite.crashed ? suite.tail : `${suite.tests.length} tests, ${failed.length} failed${failed.length ? ': ' + failed.slice(0, 5).map((t) => t.name).join('; ') : ''}${preNote}` });
   console.log(`${suiteOk ? 'PASS' : 'FAIL'}  Test suite  (${suite.tests.length} tests, ${failed.length} new failures${preNote})`);
   if (state.feature) writeJSON(path.join(liveDir(root, state.feature), 'referees.json'), { at: now(), commit: git(root, ['rev-parse', 'HEAD']), cleanCopy: where !== root, results, total: suite.tests.length, suite: suite.tests.filter((t) => ruleRefs(t.name).length || t.status !== 'passed').map(({ name, status, file }) => ({ name, status, file: toPosix(path.relative(where, file || '')) })) });
   if (results.some((r) => !r.pass)) process.exitCode = 1;
@@ -2037,8 +2059,8 @@ function cmdBreakit(args) {
   const originalHash = sha(original);
 
   let res;
-  // Planted bugs share one copy of the code, so two at once (two reviewers) take turns.
-  const unlock = where !== root ? lockDir(`${where}.breakit.lock`) : () => {};
+  // Planted bugs share one copy of the code with the other checks, so they take turns.
+  const unlock = useCopy(root, where);
   const restore = () => { fs.writeFileSync(abs, original); };
   const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
@@ -2109,6 +2131,8 @@ function cmdMutate(args = {}) {
   // Stryker's Vitest runner can't find tests through a linked node_modules (as in the clean copy), so mutation
   // testing runs in the working tree. It's evidence of test strength, not the verdict; the canary still guards the runner.
   const where = args['clean-copy'] ? verifyDir(root, cfg, args) : root;
+  const unlockCopy = useCopy(root, where);
+  process.on('exit', unlockCopy);
   let cmd = cfg.mutate.command.replaceAll('{files}', targets.join(','));
   let reportPath = cfg.mutate.report;
   // With Vitest, point Stryker at exactly the run's frozen tests (its "related tests" lookup misses path aliases).
@@ -2206,9 +2230,19 @@ function cmdReport(args) {
   const staleNotes = []; // must-fix: the outside checks are required evidence
   const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
   if (ref && staleSince(ref.commit)) { staleNotes.push(`The outside checks ran on older code (${String(ref.commit || 'unknown').slice(0, 8)}) and the code has changed since. Run \`ti referees\` again.`); ref = null; }
-  const staleBreaks = breaks.filter((b) => staleSince(b.commit));
+  // A planted-bug result still counts when only other rules' test files changed since (e.g. a logged test fix).
+  const staleBreak = (b) => {
+    if (!staleSince(b.commit)) return false;
+    const changed = (git(root, ['diff', '--name-only', b.commit, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean)
+      .filter((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !isToolFile(f) && !/^(?:\.claude|\.github)\//.test(f));
+    if (!changed.length || changed.some((f) => !TEST_FILE_RE.test(f))) return true;
+    const tag = `[${b.rule}]`;
+    return changed.some((f) => [gitShow(root, 'HEAD', f), gitShow(root, b.commit, f)].some((t) => (t || '').includes(tag)));
+  };
+  const staleBreaks = breaks.filter(staleBreak);
   if (staleBreaks.length && staleBreaks.length === breaks.length) staleGaps.push(`All ${staleBreaks.length} planted-bug result(s) are from older code and don't count. Run the break-its again.`);
-  breaks = breaks.filter((b) => !staleSince(b.commit));
+  else if (staleBreaks.length) staleGaps.push(`${staleBreaks.length} planted-bug result(s) are for rules whose tests or code changed since (${[...new Set(staleBreaks.map((b) => b.rule))].join(', ')}), so they don't count. Run those again.`);
+  breaks = breaks.filter((b) => !staleBreak(b));
   if (mut && staleSince(mut.commit)) { staleGaps.push('The mutation results are from older code and are ignored. Run `ti mutate` again.'); mut = null; }
   // The cold review only counts for the commit it names on its first line.
   let reviewStale = null;
@@ -2282,7 +2316,14 @@ function cmdReport(args) {
   if (!check.pass) for (const f of check.fails) problems.push(`Integrity: ${f}`);
   if (!ref) gaps.push('Outside checks (typecheck, lint, full suite, canaries) were not run. Run `ti referees`.');
   else {
-    for (const r of ref.results.filter((x) => !x.pass)) problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
+    // In an audit, the frozen tests for rules judged a bug (or a rule James must decide) are meant to fail: they're
+    // the findings. Only failures beyond those are a problem.
+    const isFinding = (n) => { const ids = ruleRefs(n); return ids.length > 0 && ids.every((id) => auditFindings.judged.has(id)); };
+    for (const r of ref.results.filter((x) => !x.pass)) {
+      const names = Array.isArray(r.failedNames) ? r.failedNames : null;
+      if (auditRes && names && names.length && names.every(isFinding)) gaps.push(`${r.name}: its ${names.length} failing test(s) are the audit's findings (${[...new Set(names.flatMap(ruleRefs))].join(', ')}), and keep failing until the code is fixed.`);
+      else problems.push(`${r.name} failed: ${String(r.tail).slice(0, 200)}`);
+    }
     const preF = ref.results.find((x) => x.preexisting);
     if (preF) gaps.push(`${preF.preexisting} test(s) elsewhere in the repo were already failing before this run. Not caused by this change.`);
   }
@@ -2298,7 +2339,7 @@ function cmdReport(args) {
     const rest = preTrue.filter((id) => !untried.includes(id));
     if (rest.length) gaps.push(`Rules the existing code passes whose tests were never broken on purpose, so it's unproven they'd catch a bug: ${rest.join(', ')}.`);
   } else if (preTrue.length) gaps.push(`Rules that were already true before the build (usually existing behaviour), whose tests were never proven to bite: ${preTrue.join(', ')}.`);
-  for (const e of check.exceptions) gaps.push(`Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
+  for (const e of check.exceptions) gaps.push(/updated the test-integrity tool/.test(e) ? `Tool updated during the run: ${e}` : `Tests were changed after the freeze (logged): ${e.replace(/^Commit \S+ changed frozen tests or rules\. Logged reason: /, '')}`);
   if (blocked.length) gaps.push(`The hook blocked the builder ${blocked.length} time(s) from changing locked files. Check whether it was trying to work around the tests: ${blocked.slice(0, 3).map((b) => String(b.target).slice(0, 60)).join('; ')}`);
   if (mut && mut.survived + (mut.noCoverage || 0) > 0) gaps.push(`${mut.survived + (mut.noCoverage || 0)} automatic code mutation(s) got past the tests: ${mut.survived} survived and ${mut.noCoverage || 0} weren't covered by any test (score ${mut.score}%).`);
 
@@ -2491,6 +2532,8 @@ function cmdVerify(args) {
   const files = testFilesForRules(root, cfg, rules);
   if (!files.length) die(`no test files found for runs ${slugs.join(', ')}`);
   const where = args['in-place'] || process.env.CI ? root : cleanCopy(root, cfg);
+  const unlockCopy = useCopy(root, where);
+  process.on('exit', unlockCopy);
   if (where === root) for (const c of cfg.prepare || []) { // a fresh CI checkout needs the same preparation
     const r2 = runShell(root, c, { timeoutMs: 20 * 60 * 1000 });
     if (r2.code !== 0) die(`prepare step failed: ${c}\n${r2.out.slice(-1500)}`);

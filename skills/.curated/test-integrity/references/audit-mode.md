@@ -46,7 +46,7 @@ Keep the people who decide what "right" means away from the code. Only show them
 
 ## The report
 
-- The verdict reads AUDIT COMPLETE, AUDIT COMPLETE, WITH GAPS, or AUDIT NOT COMPLETE. It's about whether the audit was done properly, not how many bugs it found.
+- The verdict reads AUDIT COMPLETE, AUDIT COMPLETE, WITH GAPS, or AUDIT NOT COMPLETE. It's about whether the audit was done properly, not how many bugs it found. The frozen tests of rules judged a bug keep failing until the code is fixed; that's expected and doesn't hold the verdict back.
 - A section lists the bugs found, the rules the judge doubts, the tests the judge fixed, and anything not judged yet.
 - Rules with a bug verdict don't count as failures of the process, and aren't expected to be broken on purpose.
 
