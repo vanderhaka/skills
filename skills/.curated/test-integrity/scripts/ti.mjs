@@ -1335,7 +1335,8 @@ function writeInterface(root, audit) {
   const outDir = path.join(root, '.test-integrity', 'tmp', 'interface');
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
-  const srcs = audit.code.filter((f) => /\.(?:[cm]?[jt]sx?)$/.test(f));
+  // A sealed file can be gone since the audit started (renamed or removed by a fix); it stays sealed, but has no interface.
+  const srcs = audit.code.filter((f) => /\.(?:[cm]?[jt]sx?)$/.test(f) && fs.existsSync(path.join(root, f)));
   const written = {};
   let ts = null;
   // TypeScript from the repo, or from one of its top-level packages (frontend/, backend/).
@@ -1558,6 +1559,7 @@ function cmdAuditTry(args) {
   const iface = writeInterface(root, audit);
   const dir = cleanCopy(root, cfg, 'HEAD', { variant: 'audit', transform: (d) => {
     for (const f of audit.code) {
+      if (!fs.existsSync(path.join(root, f))) continue; // gone since the audit started: nothing to stub
       const dts = path.join(iface.dir, `${f}.d.ts`);
       const text = /\.sql$/.test(f) ? '' : stubFor(fs.existsSync(dts) ? fs.readFileSync(dts, 'utf8') : '', f, fs.readFileSync(path.join(root, f), 'utf8'));
       fs.writeFileSync(path.join(d, f), text);
@@ -1731,11 +1733,27 @@ function cmdUnfreeze(args) {
   const reason = typeof args.reason === 'string' ? args.reason.trim() : '';
   if (reason.length < 15) die('unfreeze needs --reason "<why the test is wrong, which rule>" (15+ characters). It goes in the report.');
   const dir = runDir(root, state.feature);
+  // An older test the audit sealed, which a fix now contradicts, can be opened to the test writers to be updated, once
+  // the audit's results are recorded. Only named test files; the audited code stays sealed. It's logged with the reason.
+  const unseal = typeof args.unseal === 'string' ? args.unseal.split(',').map((f) => toPosix(f.trim())).filter(Boolean) : [];
+  if (args.unseal !== undefined && !unseal.length) die('--unseal needs the sealed test files to open, comma-separated');
+  if (unseal.length) {
+    if (!state.audit) die('--unseal is only for an audit.');
+    if (!fs.existsSync(path.join(dir, 'audit-results.json'))) die("--unseal only works once the audit's results are recorded: until then, the old tests stay hidden from the test writers.");
+    const notSealed = unseal.filter((f) => !(state.audit.tests || []).includes(f));
+    if (notSealed.length) die(`not sealed test files of this audit: ${notSealed.join(', ')}`);
+  }
   fs.mkdirSync(dir, { recursive: true });
-  fs.appendFileSync(path.join(dir, 'exceptions.md'), `- ${now()}: tests unfrozen. ${reason}\n`);
+  fs.appendFileSync(path.join(dir, 'exceptions.md'), `- ${now()}: tests unfrozen. ${reason}${unseal.length ? ` Older sealed tests opened to the test writers to update: ${unseal.join(', ')}.` : ''}\n`);
   // In an audit, code the builder has added since is hidden from the test writers too.
-  const audit = state.audit ? refreshSealed(root, loadConfig(root), state.audit, state.feature) : undefined;
-  saveState(root, { ...state, ...(audit ? { audit } : {}), phase: 'tests-fix', unfreezeReason: reason });
+  let audit = state.audit ? refreshSealed(root, loadConfig(root), state.audit, state.feature) : undefined;
+  if (audit && unseal.length) {
+    const opened = [...new Set([...(audit.unsealed || []), ...unseal])].sort();
+    audit = { ...audit, tests: audit.tests.filter((f) => !opened.includes(f)), unsealed: opened };
+  }
+  // A second unfreeze before the refreeze adds its reason; the refreeze commit carries them all.
+  const pending = state.phase === 'tests-fix' && state.unfreezeReason ? `${state.unfreezeReason} | ${reason}` : reason;
+  saveState(root, { ...state, ...(audit ? { audit } : {}), phase: 'tests-fix', unfreezeReason: pending });
   console.log('Tests unfrozen for a fix by the ti-tests agent. Run `freeze` again after. This shows in the report.');
 }
 
@@ -1745,7 +1763,8 @@ function refreshSealed(root, cfg, audit, slug) {
   const now_ = computeSealed(root, cfg, audit.area);
   const ids = loadRules(root, cfg).filter((r) => r.section === slug).map((r) => r.id);
   const own = new Set(ids.length ? testFilesForRules(root, cfg, ids) : []);
-  return { ...audit, code: [...new Set([...(audit.code || []), ...now_.code])].sort(), tests: [...new Set([...(audit.tests || []), ...now_.tests.filter((f) => !own.has(f))])].sort() };
+  const opened = new Set(audit.unsealed || []);
+  return { ...audit, code: [...new Set([...(audit.code || []), ...now_.code])].sort(), tests: [...new Set([...(audit.tests || []), ...now_.tests.filter((f) => !own.has(f))])].filter((f) => !opened.has(f)).sort() };
 }
 
 // The run-evidence files the tool keeps in .git/ti/<slug>/ while a run is open (finish copies them into the run folder).
@@ -3448,6 +3467,7 @@ usage: node ti.mjs <command>
   freeze-rules              lock the rules after the rules + gaps agents
   freeze                    lock the tests (they must fail first)
   unfreeze --reason "..."   reopen tests for a logged fix
+                            [--unseal a,b]  (audit, after its results) let the test writers update these older sealed tests
   reopen <slug>             pick a finished audit up again to fix what it found
   check [--base ref]        integrity checks (also run in CI)
   referees                  typecheck, lint, build, full suite
