@@ -22,11 +22,12 @@ Keep the people who decide what "right" means away from the code. Only show them
    - No agent can write the run's `audit.json`, `audit-results.json` or `meta.json`.
 4. **Test content rules**, for tests written during an audit. Checked when a test is written, by `audit-try`, at freeze, and in CI:
    - No snapshots, because a first run would record today's behaviour as correct.
-   - No `child_process`, `vm`, workers and similar modules, no `?raw`/`?url` imports, no `import.meta.glob`. `fs` is allowed for temporary test data (server tests often need a copy of a data file). The dry run only exposes stand-ins and shows only plain titles and pass/fail, and naming an audited file is still refused.
+   - No `child_process`, `vm`, workers, `wasi`, `sqlite` and similar modules, no `?raw`/`?url` imports, no `import.meta.glob`. `fs` is allowed for temporary test data (server tests often need a copy of a data file); the dry-run guard below stops it reaching the real code.
    - No code or module names built at run time: `eval`, `Function`, `require`/`import()`/`vi.mock()` with anything but one plain string, `createRequire`, `process.binding`, `process.getBuiltinModule`, vitest's internal import functions, computed access to globals.
    - Test and describe titles are plain strings, because titles are the dry run's only output.
    - No absolute imports or imports from outside the repo, and no sealed file path outside an import.
 5. **Dry run against stubs.** `ti audit-try [files]` runs this audit's test files in a copy where every sealed file is replaced by a stub and the sealed tests are removed. The stub has the same exports, but every function throws "not available in an audit dry run". Configs and setup files come from the last commit, which the test writer can't change. A test that passes against the stubs doesn't test the sealed code, so it's flagged. It prints only titles written as plain text in the files, and no failure messages, so a test can't carry anything out through its output.
+   - **Dry-run guard.** Every Node process of the dry run loads a guard (through `NODE_OPTIONS`). It refuses to open, by any route through Node's file functions or module loading, the repo itself (its installed packages aside), its other worktrees and git history, and the tool's other copies, which hold the real code. Missing files can still be looked for, so tools that search upward keep working. Test processes (Node test runner children, Vitest and Jest workers) also can't start programs or workers. Without this, a test could read the real file by building its path in pieces and write it somewhere readable, and packages that wrap file access (`fs-extra`, a static file server) would do the same even with `fs` banned. Native add-ons are out of its reach.
 6. **Freeze, then results.** `ti freeze` in an audit runs the locked tests against the real code for the first time and records `audit-results.json`: which rules pass and fail, and on which commit. It refuses while any app code has uncommitted changes, so the results always belong to that commit. Nothing is required to fail first. App code may not change before this point. A later refreeze never overwrites the record.
 7. **Judge.** A reviewer-role agent, who can read the code but can't change tests, rules or code, writes `verdicts.md` with one line per failing rule:
    - `[bug]`: the code is wrong.
@@ -51,7 +52,7 @@ Keep the people who decide what "right" means away from the code. Only show them
 
 ## What this can't stop
 
-Blindness is enforced by the hook on the developer's machine. It's best effort: the dry run executes test code on the same machine as the real code, so a heavily disguised test could still load it. In testing, a red team of four agents found no way to see the code, but their own safety checks stopped them before they tried disguised tests.
+Blindness is enforced by the hook and the dry-run guard on the developer's machine. It's best effort: the dry run executes test code on the same machine as the real code, so a package with native code could still read it. In testing, a red team of four agents found no way to see the code, but their own safety checks stopped them before they tried disguised tests.
 
 The backstops:
 - **The stub dry run.** Tests are never tuned against the real code.

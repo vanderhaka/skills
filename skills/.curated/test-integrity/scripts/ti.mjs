@@ -265,8 +265,8 @@ function ruleRefs(src) {
 
 // ---------- running tests ----------
 
-function runShell(root, command, { timeoutMs = 20 * 60 * 1000, cwd = root } = {}) {
-  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: process.env.CI || '1', FORCE_COLOR: '0' } });
+function runShell(root, command, { timeoutMs = 20 * 60 * 1000, cwd = root, env = {} } = {}) {
+  const r = spawnSync(command, { cwd, shell: true, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, CI: process.env.CI || '1', FORCE_COLOR: '0', ...env } });
   return { code: r.status === null ? -1 : r.status, out: (r.stdout || '') + (r.stderr || ''), timedOut: r.error?.code === 'ETIMEDOUT' };
 }
 
@@ -320,6 +320,92 @@ function runnerExitProblem(root, cfg, files, cwd) {
 
 // Node's built-in test runner (node --test) has no JSON reporter, so the tool brings one. It writes the same shape as
 // Vitest's JSON reporter (testResults[].assertionResults[]), so everything downstream reads it the same way.
+// Loaded into every Node process of an audit dry run, so a test can't open the audited code's real files.
+const DRY_RUN_GUARD = String.raw`'use strict';
+// test-integrity: loaded into every Node process of an audit dry run (NODE_OPTIONS --require).
+// While the dry run runs, the audited code's real files can't be opened: not the repo (its installed packages
+// aside), not the tool's other copies, not git's history. Test processes also can't start programs or workers.
+// Native add-ons are out of its reach.
+(() => {
+  const cfg = JSON.parse(process.env.TI_GUARD || 'null');
+  if (!cfg || globalThis.__tiGuard) return;
+  Object.defineProperty(globalThis, '__tiGuard', { value: true });
+  const fs = require('fs');
+  const path = require('path');
+  const url = require('url');
+  const Module = require('module');
+  const wt = require('worker_threads');
+  const realpath = fs.realpathSync.native;
+  const norm = (p) => p.normalize('NFC').toLowerCase();
+  const deny = cfg.deny.map(norm);
+  const denyPrefix = cfg.denyPrefix.map(norm);
+  const allow = cfg.allow.map(norm);
+  const under = (n, d) => n === d || n.startsWith(d + '/');
+  const toPath = (p) => typeof p === 'string' ? p : Buffer.isBuffer(p) ? p.toString() : p instanceof URL ? (p.protocol === 'file:' ? url.fileURLToPath(p) : null) : null;
+  function resolved(p) {
+    let s = path.resolve(p); const rest = [];
+    for (;;) {
+      try { return path.join(realpath(s), ...rest.reverse()); }
+      catch { const up = path.dirname(s); if (up === s) return path.resolve(p); rest.push(path.basename(s)); s = up; }
+    }
+  }
+  const lstat = fs.lstatSync;
+  // Calls that create, change or remove files, so a missing file still counts.
+  const WRITES = /^(?:write|append|mkdir|mkdtemp|copyFile|cp|rename|link|symlink|createWriteStream|rm|rmdir|unlink|truncate|chmod|lchmod|chown|lchown|utimes|lutimes)/;
+  const writes = (name, args) => WRITES.test(name) || (/^open/.test(name) && !(args[1] == null || args[1] === 'r' || args[1] === 'rs' || args[1] === 'sr' || args[1] === fs.constants.O_RDONLY));
+  function blocked(p, write) {
+    const s = toPath(p);
+    if (s == null || s.includes('\0')) return false;
+    const r = resolved(s); const n = norm(r);
+    if (allow.some((a) => under(n, a) || a.startsWith(n + '/'))) return false; // the stub copy, or a folder above it
+    if ((n + '/').includes('/node_modules/') && !/\/node_modules\/\.cache(?:\/|$)/.test(n)) return false;
+    if (!deny.some((d) => under(n, d)) && !denyPrefix.some((d) => n.startsWith(d))) return false;
+    if (write) return true;
+    try { lstat(r); return true; } catch { return false; } // nothing there to read
+  }
+  const refusal = (what, p) => Object.assign(new Error('EACCES: test-integrity audit dry run: ' + what + " can't open " + String(toPath(p) ?? p) + '. The audited code stays hidden while you write tests; use temporary folders for test data, and nothing that starts programs.'), { code: 'EACCES', errno: -13, syscall: what, path: String(toPath(p) ?? p) });
+  const TWO = /^(?:copyFile|cp|rename|link|symlink)(?:Sync)?$/;
+  function guardAll(obj, promises) {
+    for (const name of Object.keys(obj)) {
+      const orig = obj[name];
+      if (typeof orig !== 'function' || /^[A-Z]/.test(name)) continue;
+      const w = function (...args) {
+        const wr = writes(name, args);
+        const bad = blocked(args[0], wr) ? args[0] : TWO.test(name) && blocked(args[1], true) ? args[1] : null;
+        if (bad != null) {
+          if (name === 'existsSync') return false;
+          if (name === 'exists') { if (typeof args[1] === 'function') args[1](false); return; }
+          const e = refusal(name, bad); if (promises) return Promise.reject(e); throw e;
+        }
+        return new.target ? Reflect.construct(orig, args, new.target) : orig.apply(this, args);
+      };
+      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], false)) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
+      Object.defineProperty(w, 'name', { value: name });
+      try { obj[name] = w; } catch {}
+    }
+  }
+  guardAll(fs, false);
+  if (fs.promises) guardAll(fs.promises, true);
+  try { Module.syncBuiltinESMExports(); } catch {}
+  // Loading the real code through a package that takes a path (require(computed), import(computed)).
+  const resolve = Module._resolveFilename;
+  Module._resolveFilename = function (...a) { const f = resolve.apply(this, a); if (typeof f === 'string' && path.isAbsolute(f) && blocked(f, false)) throw refusal('require', f); return f; };
+  if (typeof Module.registerHooks === 'function') {
+    try { Module.registerHooks({ resolve(spec, ctx, next) { const r = next(spec, ctx); if (r && typeof r.url === 'string' && r.url.startsWith('file:') && blocked(new URL(r.url), false)) throw refusal('import', r.url); return r; } }); } catch {}
+  }
+  const binding = process.binding;
+  if (typeof binding === 'function') process.binding = function (n) { if (/^(?:fs|fs_dir|fs_event_wrap|natives|spawn_sync|process_wrap|pipe_wrap|contextify|module_wrap|wasi)$/.test(String(n))) throw refusal('process.binding', n); return binding.call(this, n); };
+  // Test processes: node --test children, Jest/Vitest workers, worker threads.
+  const testProcess = !wt.isMainThread || !!process.env.NODE_TEST_CONTEXT || !!process.env.JEST_WORKER_ID || !!process.env.VITEST_POOL_ID || process.execArgv.some((a) => /^--test-isolation=none$/.test(a));
+  if (testProcess) {
+    const cp = require('child_process');
+    for (const k of ['spawn', 'spawnSync', 'exec', 'execSync', 'execFile', 'execFileSync', 'fork']) if (typeof cp[k] === 'function') cp[k] = function (...a) { throw refusal(k, a[0]); };
+    wt.Worker = class extends wt.Worker { constructor(f) { throw refusal('Worker', f); } };
+    try { Module.syncBuiltinESMExports(); } catch {}
+  }
+})();
+`;
+
 const NODE_TEST_REPORTER = `import path from 'node:path';
 export default async function* report(source) {
   const files = new Map(); const stacks = new Map(); const kids = new Map();
@@ -368,7 +454,7 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   let reporter = '';
   if (cfg.resultsCommand.includes('{nodeReporter}')) { reporter = path.join(tmp, 'node-test-reporter.mjs'); fs.writeFileSync(reporter, NODE_TEST_REPORTER); }
   const cmd = cfg.resultsCommand.replaceAll('{out}', JSON.stringify(outFile)).replaceAll('{files}', fileArgs).replaceAll('{nodeReporter}', JSON.stringify(reporter));
-  const r = runShell(root, cmd, { cwd });
+  const r = runShell(root, cmd, { cwd, env: opts.guard ? dryRunGuardEnv(root, cwd, tmp) : {} });
   const json = readJSON(outFile, null);
   try { fs.rmSync(outFile, { force: true }); } catch {}
   for (const c of opts.canaries || []) { try { fs.rmSync(path.join(cwd, c.rel), { force: true }); } catch {} }
@@ -380,6 +466,23 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   return { ok: !canary && tests.length > 0 && tests.every((t) => t.status !== 'failed'), crashed: false, code: r.code, tail: r.out.slice(-3000), tests, canary };
 }
 
+
+// Environment for an audit dry run: every Node process loads DRY_RUN_GUARD, which refuses the repo itself (its
+// installed packages aside), its other worktrees and the tool's other copies, and allows the stub copy and results.
+function dryRunGuardEnv(root, copyDir, tmp) {
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+  const guard = path.join(tmp, 'dry-run-guard.cjs');
+  fs.writeFileSync(guard, DRY_RUN_GUARD);
+  let trees = [];
+  try { trees = git(root, ['worktree', 'list', '--porcelain']).split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)); } catch {}
+  let common = [];
+  try { common = [path.resolve(root, git(root, ['rev-parse', '--git-common-dir']))]; } catch {}
+  const deny = [...new Set([root, ...trees, ...common].map(real))];
+  const denyPrefix = [path.join(real(os.tmpdir()), 'ti-')];
+  const allow = [real(copyDir), real(tmp)];
+  const prev = process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '';
+  return { NODE_OPTIONS: `${prev}--require ${JSON.stringify(guard)}`, TI_GUARD: JSON.stringify({ deny, denyPrefix, allow }) };
+}
 
 // A fresh copy of the committed code (git archive of HEAD) with dependency folders linked in.
 // Verdict commands run here, so uncommitted or hidden changes in the working tree can't affect them.
@@ -1246,7 +1349,7 @@ function auditTestProblems(text, audit, file = null) {
   const code = maskCode(text); // comments and string contents blanked out, for the checks that look at code
   // Ways around the rules below: running code built from strings, or loading modules by computed names.
   if (/\beval\s*\(|\bnew\s+Function\b|(?<![\w$.])Function\s*\(|\bprocess\s*\.\s*binding\b|\bprocess\s*\[|\bcreateRequire\b|\bgetBuiltinModule\b|\b__vite_ssr_\w*|\b__vitest_\w*|\bReflect\s*\.\s*(?:get|apply|construct)\s*\(\s*(?:globalThis|global|process|self)\b|\bmodule\s*\.\s*constructor\b|\bprocess\s*\.\s*(?:mainModule|dlopen)\b|\b(?:globalThis|global|self)\s*\[/.test(code) || computedSpecifier(text, code)) out.push('it builds code or module names at runtime (eval, Function, computed import/require). Audit tests must use plain imports.');
-  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:child_process|worker_threads|vm|v8|inspector|module|cluster|process)['"`]/.test(text)) out.push('audit tests can\'t run commands or load code by hand (child_process, vm, worker_threads and similar).');
+  if (/(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*|\bimport\s*)['"`](?:node:)?(?:child_process|worker_threads|vm|v8|inspector|module|cluster|process|wasi|sqlite|repl|trace_events)['"`]/.test(text)) out.push('audit tests can\'t run commands or load code by hand (child_process, vm, worker_threads, wasi and similar).');
   for (const m of text.matchAll(SPECIFIER_RE)) {
     const spec = m[2];
     if (/^(?:\/|file:|[A-Za-z]:[\\/]|\\)/.test(spec)) { out.push(`it imports by absolute path (${spec.slice(0, 60)}). Import the code the way the app does.`); break; }
@@ -1302,7 +1405,7 @@ function cmdAuditTry(args) {
   const off = files.filter((f) => isSealed(f) || !pending.includes(f));
   if (off.length) die(`audit-try only runs this audit's test files: ${off.join(', ')}`);
   for (const f of files) { const probs = auditTestProblems(fs.readFileSync(path.join(root, f), 'utf8'), audit, f); if (probs.length) die(`${f}: ${probs[0]}`); }
-  const res = runResults(root, cfg, files, dir);
+  const res = runResults(root, cfg, files, dir, { guard: true });
   if (res.crashed) die(`the dry run produced no results:\n${res.tail}`);
   // Output is the only way anything gets out of the dry run, so it shows only test titles written as plain text in
   // the files, and no messages. Titles made while the test runs are counted, not shown.
