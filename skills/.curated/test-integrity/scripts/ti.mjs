@@ -1313,6 +1313,16 @@ function cmdStart(args) {
     if (!area.length) die('an audit needs --area "<globs>" naming the code to check, e.g. --area "lib/invoices/**"');
     audit = { area, ...computeSealed(root, loadConfig(root), area) };
     if (!audit.code.length) die(`no app code matches --area ${area.join(' ')}`);
+    // Existing tests that exercise the code indirectly (through the server, say) describe today's behaviour too.
+    // --seal-tests names more of them to hide.
+    const extra = (typeof args['seal-tests'] === 'string' ? args['seal-tests'] : '').split(/[,\s]+/).filter(Boolean);
+    if (extra.length) {
+      const m = makeMatcher(extra);
+      const more = listTrackedAndNew(root).filter((f) => m(f) && TEST_FILE_RE.test(f));
+      if (!more.length) die(`no test files match --seal-tests ${extra.join(' ')}`);
+      audit.tests = [...new Set([...audit.tests, ...more])].sort();
+      audit.sealTests = extra;
+    }
     writeJSON(path.join(dir, 'audit.json'), audit);
   }
   git(root, ['update-ref', '-d', FROZEN_REF], { allowFail: true }); // a new run starts unfrozen
@@ -2925,6 +2935,7 @@ usage: node ti.mjs <command>
   triage "<request>" [--files a,b]   decide: high, low or skip
   start <slug> --brief F    begin a feature run (--risk high|low)
   start <slug> --audit --area "<globs>" --brief F   audit code that already exists (it's hidden from the rules and test writers)
+                            [--seal-tests "<globs>"]  also hide existing tests that exercise it indirectly (e.g. through the server)
   interface                 write the audited code's names and types (no bodies) to .test-integrity/tmp/interface/
   audit-try [files]         run tests against stubs of the audited code (the real code stays hidden)
   freeze-rules              lock the rules after the rules + gaps agents
