@@ -325,7 +325,8 @@ export default async function* report(source) {
     const failure = d.details?.error; const kind = d.details?.type;
     const hasKids = kids.get(f + '\\0' + [...ancestors, d.name].join('\\0'));
     const isFileItself = d.nesting === 0 && (d.name === path.basename(f) || path.resolve(d.name) === f || f.endsWith(path.sep + d.name));
-    if (e.type === 'test:fail' && isFileItself && !rec.assertionResults.length) {
+    // The file itself failing (an import error, or async work throwing after its tests finished) fails the whole file.
+    if (e.type === 'test:fail' && isFileItself) {
       rec.status = 'failed'; rec.message = String(failure?.cause?.message || failure?.message || 'file failed to load'); continue;
     }
     if (kind === 'suite' || hasKids) {
@@ -775,7 +776,7 @@ function detectConfig(root) {
       const at = (p) => (dir && /^\.{1,2}\//.test(p) ? `./${path.posix.join(dir, p)}` : p);
       for (const v of Object.values(scripts || {})) {
         for (const m of String(v).matchAll(/node\s+((?:-[^\s]+\s+)*)--test\b([^&|;]*)/g)) {
-          const toks = `${m[1]} ${m[2]}`.trim().split(/\s+/).filter(Boolean);
+          const toks = shellTokens(`${m[1]} ${m[2]}`.trim()); // quotes removed, as the shell would
           const files = [];
           for (let i = 0; i < toks.length; i++) {
             const t = toks[i];
