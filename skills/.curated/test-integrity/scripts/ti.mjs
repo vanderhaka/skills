@@ -439,11 +439,16 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   const inDenied = (n) => deny.some((d) => under(n, d)) || denyPrefix.some((d) => n.startsWith(d));
   // Build caches inside node_modules (.vite, .vitest, .cache) can hold compiled copies of the app code: not packages.
   const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.(?:vite|vitest|cache)(?:\/|$)/.test(n);
-  // mode: 'read', 'write', 'destroy' (remove, move or copy over), or 'tree' (a recursive copy: everything under the path is read).
+  // mode: 'read', 'write', 'destroy' (remove, move or copy over), 'tree' (a recursive copy: everything under the path is
+  // read), 'meta' (a look-up of details) or 'path' (where a path leads).
   function blocked(p, mode) {
     const s = toPath(p);
     if (s == null || s.includes('\0')) return false;
+    if (mode === 'path') return false; // where a path leads (realpath, readlink) shows no contents
     const r = resolved(s); const n = norm(r);
+    // Looking up a folder's details shows nothing of the code, and resolving installed packages needs it for the
+    // folders above them (the repo itself, when its packages are linked into the copy). A file's details stay hidden.
+    if (mode === 'meta') { try { if (stat(r).isDirectory()) return false; } catch {} mode = 'read'; }
     const inAllowed = allow.some((a) => under(n, a));
     if ((mode === 'tree' || mode === 'destroy') && !inAllowed && holdsDenied(n)) return true;
     if (mode === 'tree') return treeBlocked(r);
@@ -487,7 +492,8 @@ const DRY_RUN_GUARD = String.raw`'use strict';
       const w = function (...args) {
         const recursive = /^cp(?:Sync)?$/.test(name) && args.slice(2).some((o) => o !== null && typeof o === 'object' && o.recursive);
         // Copying only reads its source; a hard link shares the file, so writing through it would change the source.
-        const mode = /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
+        const mode = /^(?:realpath|readlink)(?:Sync)?$/.test(name) ? 'path' : /^(?:l?stat|statfs|access|exists)(?:Sync)?$/.test(name) ? 'meta'
+          : /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
           : /^link(?:Sync)?$/.test(name) ? 'write' : /^symlink(?:Sync)?$/.test(name) ? 'read'
           : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
         const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], /^(?:cp|rename)(?:Sync)?$/.test(name) ? 'destroy' : 'write') ? args[1] : null;
@@ -515,7 +521,7 @@ const DRY_RUN_GUARD = String.raw`'use strict';
         }
         return out;
       };
-      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'read')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
+      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'path')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
       Object.defineProperty(w, 'name', { value: name });
       try { obj[name] = w; } catch {}
     }
@@ -629,7 +635,7 @@ function dryRunGuardEnv(root, copyDir, tmp) {
 
 // The verification copy is shared by planted bugs, the outside checks, verify and mutate: one at a time, so a
 // check never runs while a planted bug is in the copy. Working in the repo itself needs no lock.
-function useCopy(root, where) {
+function holdCopy(root, where) {
   return where && where !== root ? lockDir(`${where}.use.lock`) : () => {};
 }
 
@@ -1320,12 +1326,6 @@ function auditAtRef(root, ref = 'HEAD') {
 function sealedMatcher(audit) {
   const all = new Set([...(audit?.code || []), ...(audit?.tests || [])]);
   return (rel) => !!rel && all.has(rel);
-}
-
-// Does a folder (repo-relative) hold any sealed file?
-function holdsSealed(audit, relDir) {
-  const d = relDir.replace(/\/+$/, '');
-  return [...(audit?.code || []), ...(audit?.tests || [])].some((f) => d === '' || d === '.' || f.startsWith(d + '/'));
 }
 
 // Names and types of the sealed code, with no function bodies, written to .test-integrity/tmp/interface/.
@@ -2031,7 +2031,7 @@ function cmdReferees(args = {}) {
   const cfg = loadConfig(root);
   const state = loadState(root);
   const where = verifyDir(root, cfg, args);
-  const unlock = useCopy(root, where);
+  const unlock = holdCopy(root, where);
   try { return refereesIn(root, cfg, state, args, where); } finally { unlock(); }
 }
 
@@ -2103,7 +2103,7 @@ function cmdBreakit(args) {
 
   let res;
   // Planted bugs share one copy of the code with the other checks, so they take turns.
-  const unlock = useCopy(root, where);
+  const unlock = holdCopy(root, where);
   const restore = () => { fs.writeFileSync(abs, original); };
   const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
@@ -2176,7 +2176,7 @@ function cmdMutate(args = {}) {
   // Stryker's Vitest runner can't find tests through a linked node_modules (as in the clean copy), so mutation
   // testing runs in the working tree. It's evidence of test strength, not the verdict; the canary still guards the runner.
   const where = args['clean-copy'] ? verifyDir(root, cfg, args) : root;
-  const unlockCopy = useCopy(root, where);
+  const unlockCopy = holdCopy(root, where);
   process.on('exit', unlockCopy);
   let cmd = cfg.mutate.command.replaceAll('{files}', targets.join(','));
   let reportPath = cfg.mutate.report;
@@ -2588,7 +2588,7 @@ function cmdVerify(args) {
   const files = testFilesForRules(root, cfg, rules);
   if (!files.length) die(`no test files found for runs ${slugs.join(', ')}`);
   const where = args['in-place'] || process.env.CI ? root : cleanCopy(root, cfg);
-  const unlockCopy = useCopy(root, where);
+  const unlockCopy = holdCopy(root, where);
   process.on('exit', unlockCopy);
   if (where === root) for (const c of cfg.prepare || []) { // a fresh CI checkout needs the same preparation
     const r2 = runShell(root, c, { timeoutMs: 20 * 60 * 1000 });
