@@ -439,11 +439,16 @@ const DRY_RUN_GUARD = String.raw`'use strict';
   const inDenied = (n) => deny.some((d) => under(n, d)) || denyPrefix.some((d) => n.startsWith(d));
   // Build caches inside node_modules (.vite, .vitest, .cache) can hold compiled copies of the app code: not packages.
   const isPackage = (n) => (n + '/').includes('/node_modules/') && !/\/node_modules\/\.(?:vite|vitest|cache)(?:\/|$)/.test(n);
-  // mode: 'read', 'write', 'destroy' (remove, move or copy over), or 'tree' (a recursive copy: everything under the path is read).
+  // mode: 'read', 'write', 'destroy' (remove, move or copy over), 'tree' (a recursive copy: everything under the path is
+  // read), 'meta' (a look-up of details) or 'path' (where a path leads).
   function blocked(p, mode) {
     const s = toPath(p);
     if (s == null || s.includes('\0')) return false;
+    if (mode === 'path') return false; // where a path leads (realpath, readlink) shows no contents
     const r = resolved(s); const n = norm(r);
+    // Looking up a folder's details shows nothing of the code, and resolving installed packages needs it for the
+    // folders above them (the repo itself, when its packages are linked into the copy). A file's details stay hidden.
+    if (mode === 'meta') { try { if (stat(r).isDirectory()) return false; } catch {} mode = 'read'; }
     const inAllowed = allow.some((a) => under(n, a));
     if ((mode === 'tree' || mode === 'destroy') && !inAllowed && holdsDenied(n)) return true;
     if (mode === 'tree') return treeBlocked(r);
@@ -487,7 +492,8 @@ const DRY_RUN_GUARD = String.raw`'use strict';
       const w = function (...args) {
         const recursive = /^cp(?:Sync)?$/.test(name) && args.slice(2).some((o) => o !== null && typeof o === 'object' && o.recursive);
         // Copying only reads its source; a hard link shares the file, so writing through it would change the source.
-        const mode = /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
+        const mode = /^(?:realpath|readlink)(?:Sync)?$/.test(name) ? 'path' : /^(?:l?stat|statfs|access|exists)(?:Sync)?$/.test(name) ? 'meta'
+          : /^(?:copyFile|cp)(?:Sync)?$/.test(name) ? (recursive ? 'tree' : 'read')
           : /^link(?:Sync)?$/.test(name) ? 'write' : /^symlink(?:Sync)?$/.test(name) ? 'read'
           : DESTROYS.test(name) ? 'destroy' : writes(name, args) ? 'write' : 'read';
         const bad = blocked(args[0], mode) ? args[0] : TWO.test(name) && blocked(args[1], /^(?:cp|rename)(?:Sync)?$/.test(name) ? 'destroy' : 'write') ? args[1] : null;
@@ -515,7 +521,7 @@ const DRY_RUN_GUARD = String.raw`'use strict';
         }
         return out;
       };
-      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'read')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
+      for (const k of Reflect.ownKeys(orig)) if (!['length', 'name', 'prototype', 'arguments', 'caller'].includes(k)) { try { w[k] = typeof orig[k] === 'function' && k === 'native' ? (...a) => { if (blocked(a[0], 'path')) throw refusal(name, a[0]); return orig[k](...a); } : orig[k]; } catch {} }
       Object.defineProperty(w, 'name', { value: name });
       try { obj[name] = w; } catch {}
     }
