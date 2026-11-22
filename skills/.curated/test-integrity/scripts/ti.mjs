@@ -629,7 +629,7 @@ function dryRunGuardEnv(root, copyDir, tmp) {
 
 // The verification copy is shared by planted bugs, the outside checks, verify and mutate: one at a time, so a
 // check never runs while a planted bug is in the copy. Working in the repo itself needs no lock.
-function useCopy(root, where) {
+function holdCopy(root, where) {
   return where && where !== root ? lockDir(`${where}.use.lock`) : () => {};
 }
 
@@ -1320,12 +1320,6 @@ function auditAtRef(root, ref = 'HEAD') {
 function sealedMatcher(audit) {
   const all = new Set([...(audit?.code || []), ...(audit?.tests || [])]);
   return (rel) => !!rel && all.has(rel);
-}
-
-// Does a folder (repo-relative) hold any sealed file?
-function holdsSealed(audit, relDir) {
-  const d = relDir.replace(/\/+$/, '');
-  return [...(audit?.code || []), ...(audit?.tests || [])].some((f) => d === '' || d === '.' || f.startsWith(d + '/'));
 }
 
 // Names and types of the sealed code, with no function bodies, written to .test-integrity/tmp/interface/.
@@ -2031,7 +2025,7 @@ function cmdReferees(args = {}) {
   const cfg = loadConfig(root);
   const state = loadState(root);
   const where = verifyDir(root, cfg, args);
-  const unlock = useCopy(root, where);
+  const unlock = holdCopy(root, where);
   try { return refereesIn(root, cfg, state, args, where); } finally { unlock(); }
 }
 
@@ -2103,7 +2097,7 @@ function cmdBreakit(args) {
 
   let res;
   // Planted bugs share one copy of the code with the other checks, so they take turns.
-  const unlock = useCopy(root, where);
+  const unlock = holdCopy(root, where);
   const restore = () => { fs.writeFileSync(abs, original); };
   const onSignal = () => { restore(); unlock(); process.exit(130); };
   process.on('SIGINT', onSignal);
@@ -2176,7 +2170,7 @@ function cmdMutate(args = {}) {
   // Stryker's Vitest runner can't find tests through a linked node_modules (as in the clean copy), so mutation
   // testing runs in the working tree. It's evidence of test strength, not the verdict; the canary still guards the runner.
   const where = args['clean-copy'] ? verifyDir(root, cfg, args) : root;
-  const unlockCopy = useCopy(root, where);
+  const unlockCopy = holdCopy(root, where);
   process.on('exit', unlockCopy);
   let cmd = cfg.mutate.command.replaceAll('{files}', targets.join(','));
   let reportPath = cfg.mutate.report;
@@ -2588,7 +2582,7 @@ function cmdVerify(args) {
   const files = testFilesForRules(root, cfg, rules);
   if (!files.length) die(`no test files found for runs ${slugs.join(', ')}`);
   const where = args['in-place'] || process.env.CI ? root : cleanCopy(root, cfg);
-  const unlockCopy = useCopy(root, where);
+  const unlockCopy = holdCopy(root, where);
   process.on('exit', unlockCopy);
   if (where === root) for (const c of cfg.prepare || []) { // a fresh CI checkout needs the same preparation
     const r2 = runShell(root, c, { timeoutMs: 20 * 60 * 1000 });
