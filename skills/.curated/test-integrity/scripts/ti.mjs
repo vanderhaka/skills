@@ -1810,7 +1810,10 @@ function cmdReport(args) {
     if (!sha) return true;
     if (sha === headSha) return false;
     const changed = (git(root, ['diff', '--name-only', sha, 'HEAD'], { allowFail: true }) ?? 'x').split('\n').filter(Boolean);
-    return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp'));
+    // Changes that can't affect the code or how it's tested (the tool itself, agent instructions, CI files) don't make
+    // evidence stale, e.g. after merging a tool update from main. Other docs still count: tests may read Markdown.
+    const inert = (f) => /^(?:\.claude|\.github)\//.test(f) || f === '.test-integrity/ti.mjs' || f === '.test-integrity/README.md';
+    return changed.some((f) => !isRunEvidence(f) && !f.startsWith('.test-integrity/tmp') && !inert(f));
   };
   const staleNotes = []; // must-fix: the outside checks are required evidence
   const staleGaps = [];  // old optional evidence is ignored; it's only worth a note when nothing current replaced it
