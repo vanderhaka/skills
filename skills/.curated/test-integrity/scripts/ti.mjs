@@ -324,7 +324,8 @@ export default async function* report(source) {
     const st = stacks.get(f) || []; const ancestors = st.slice(0, d.nesting); const rec = fileOf(f);
     const failure = d.details?.error; const kind = d.details?.type;
     const hasKids = kids.get(f + '\\0' + [...ancestors, d.name].join('\\0'));
-    if (e.type === 'test:fail' && d.nesting === 0 && d.name === path.basename(f) && !rec.assertionResults.length) {
+    const isFileItself = d.nesting === 0 && (d.name === path.basename(f) || path.resolve(d.name) === f || f.endsWith(path.sep + d.name));
+    if (e.type === 'test:fail' && isFileItself && !rec.assertionResults.length) {
       rec.status = 'failed'; rec.message = String(failure?.cause?.message || failure?.message || 'file failed to load'); continue;
     }
     if (kind === 'suite' || hasKids) {
@@ -349,7 +350,7 @@ function runResults(root, cfg, files = [], cwd = root, opts = {}) {
   // config.suiteFiles: the test files to run when no files are named.
   if (!files.length && Array.isArray(cfg.suiteFiles) && cfg.suiteFiles.length) {
     const m = makeMatcher(cfg.suiteFiles);
-    files = listTrackedAndNew(root).filter((f) => m(f) && TEST_FILE_RE.test(f));
+    files = listTrackedAndNew(root).filter((f) => m(f)); // exactly what the config names, as the runner itself would
   }
   const fileArgs = [...files, ...(files.length ? (opts.canaries || []).map((c) => c.rel) : [])].map((f) => JSON.stringify(f)).join(' ');
   let reporter = '';
@@ -765,12 +766,24 @@ function detectConfig(root) {
   // Node's own test runner (`node --test`), in the root package or in top-level packages such as backend/.
   let suiteFiles;
   if (!resultsCommand) {
-    const nodeGlobs = [];
+    const nodeGlobs = []; const nodeFlags = [];
+    // Options that change the test environment (preloads, loaders, env files) are kept; reporter and watch options
+    // are the tool's to set. Operands of options aren't test files.
+    const WITH_VALUE = new Set(['--import', '--require', '-r', '--loader', '--experimental-loader', '--env-file', '--conditions', '-C', '--test-concurrency', '--test-timeout']);
+    const DROP = /^--(?:test-reporter|test-reporter-destination|test-only|watch|test-name-pattern|test-skip-pattern)(?:=|$)/;
     const scan = (dir, scripts) => {
+      const at = (p) => (dir && /^\.{1,2}\//.test(p) ? `./${path.posix.join(dir, p)}` : p);
       for (const v of Object.values(scripts || {})) {
-        for (const m of String(v).matchAll(/node\s+--test\b([^&|;]*)/g)) {
-          const args = m[1].trim().split(/\s+/).filter((a) => a && !a.startsWith('-'));
-          if (args.length) args.forEach((a) => nodeGlobs.push(dir ? `${dir}/${a}` : a));
+        for (const m of String(v).matchAll(/node\s+((?:-[^\s]+\s+)*)--test\b([^&|;]*)/g)) {
+          const toks = `${m[1]} ${m[2]}`.trim().split(/\s+/).filter(Boolean);
+          const files = [];
+          for (let i = 0; i < toks.length; i++) {
+            const t = toks[i];
+            if (WITH_VALUE.has(t)) { const val = toks[++i]; if (!DROP.test(t) && val) nodeFlags.push(t, at(val)); continue; }
+            if (t.startsWith('-')) { if (!DROP.test(t)) nodeFlags.push(t.replace(/^(--(?:import|require|loader|experimental-loader|env-file)=)(.*)$/, (x, k, v) => k + at(v))); continue; }
+            files.push(t);
+          }
+          if (files.length) files.forEach((a) => nodeGlobs.push(dir ? `${dir}/${a}` : a));
           else nodeGlobs.push(`${dir ? `${dir}/` : ''}**/*.test.{js,mjs,cjs}`, `${dir ? `${dir}/` : ''}test/**/*.{js,mjs,cjs}`);
         }
       }
@@ -780,7 +793,11 @@ function detectConfig(root) {
       if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'node_modules') continue;
       try { scan(d.name, JSON.parse(fs.readFileSync(path.join(root, d.name, 'package.json'), 'utf8')).scripts); } catch {}
     }
-    if (nodeGlobs.length) { resultsCommand = 'node --test --test-reporter={nodeReporter} --test-reporter-destination={out} {files}'; suiteFiles = [...new Set(nodeGlobs)]; }
+    if (nodeGlobs.length) {
+      const flags = [...new Set(nodeFlags.map((f, i, a) => (WITH_VALUE.has(f) ? `${f} ${a[i + 1]}` : WITH_VALUE.has(a[i - 1]) ? null : f)).filter(Boolean))];
+      resultsCommand = `node --test ${flags.length ? flags.join(' ') + ' ' : ''}--test-reporter={nodeReporter} --test-reporter-destination={out} {files}`;
+      suiteFiles = [...new Set(nodeGlobs)];
+    }
   }
   const referees = [];
   if (pkg.scripts?.typecheck) referees.push({ name: 'Typecheck', command: 'npm run typecheck' });
