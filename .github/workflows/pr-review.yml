@@ -3,6 +3,12 @@ name: 'PR Review'
 # AI pull request reviews (Gemini and Claude) next to Codex. The workflow itself lives in
 # vanderhaka/pr-reviewers so it is changed in one place for every repo.
 # Comment "/ai-review <optional focus>" on a PR to run both again.
+#
+# Cost limits, enforced in the shared workflow: each reviewer posts at most 10 automatic
+# reviews per PR (more only on an explicit /ai-review comment); a newer push cancels an older
+# run (concurrency below); Gemini makes one API call per run with the diff capped at 400k
+# characters and a 10-minute job cap; Claude runs on the Claude subscription (no per-call
+# billing) with at most 40 turns and a 20-minute job cap. Only the two reviewer keys are passed.
 on:
   pull_request:
     types: ['opened', 'synchronize', 'reopened', 'ready_for_review']
@@ -29,4 +35,6 @@ jobs:
     uses: 'vanderhaka/pr-reviewers/.github/workflows/pr-review.yml@main'
     with:
       additional_context: "${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}"
-    secrets: 'inherit'
+    secrets:
+      GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
+      CLAUDE_CODE_OAUTH_TOKEN: '${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}'
