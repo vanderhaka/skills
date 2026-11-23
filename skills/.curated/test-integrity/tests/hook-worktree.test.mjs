@@ -100,6 +100,12 @@ for (const role of Object.keys(ROLES)) {
   });
 }
 
+test("a decoy checkout with a broken config can't switch the hook off", () => {
+  const decoy = path.join(base, 'decoy');
+  write(path.join(decoy, '.test-integrity', 'config.json'), 'null');
+  blocks(hook(main, 'build', 'Bash', { command: `echo ${path.join(decoy, 'note')}; echo x >> ${path.join(main, 'tests', 'RULES.md')}` }), 'write after naming a decoy');
+});
+
 test('no role: the orchestrator is never blocked', () => {
   const r = spawnSync('node', [TI, 'hook'], { cwd: main, env: { ...ENV, CLAUDE_PROJECT_DIR: main }, encoding: 'utf8', input: JSON.stringify({ cwd: main, tool_name: 'Write', tool_input: { file_path: path.join(wt, 'tests', 'app.test.mjs') } }) });
   assert.equal(r.status, 0);

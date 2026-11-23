@@ -19,7 +19,9 @@ const VERSION = '1.0.0';
 
 // ---------- small helpers ----------
 
-const die = (msg, code = 1) => { process.stderr.write(`ti: ${msg}\n`); process.exit(code); };
+// Inside the hook an error must reach cmdHook's catch, which blocks role agents; exiting with 1 would let the action through.
+let IN_HOOK = false;
+const die = (msg, code = 1) => { if (IN_HOOK) throw new Error(msg); process.stderr.write(`ti: ${msg}\n`); process.exit(code); };
 const readJSON = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; } };
 const writeJSON = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n'); };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -3519,6 +3521,7 @@ function cmdHook() {
   let payload = {};
   try { payload = JSON.parse(raw || '{}'); } catch { process.exit(0); }
   let d;
+  IN_HOOK = true;
   try { d = hookDecision(payload); } catch (e) {
     // Fail closed for workflow agents (a crash must not become a way round the hook); fail open for everyone else.
     const agent = String(payload.agent_type || '').split(':').pop();
