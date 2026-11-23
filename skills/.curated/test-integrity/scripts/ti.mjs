@@ -2199,7 +2199,7 @@ function cmdBreakit(args) {
   if (args.replay) return replayBreaks(root, cfg, state, args);
   if (args['spec-env']) {
     // A replay worker: the planted bug comes from the environment, so find/replace text needs no quoting.
-    try { const sp = JSON.parse(process.env.TI_BREAKIT_SPEC || ''); Object.assign(args, { rule: sp.rule, file: sp.file, find: sp.find, replace: sp.replace, note: sp.note, all: sp.all, 'replay-of': sp.replayOf }); } catch { die('breakit --spec-env needs TI_BREAKIT_SPEC'); }
+    try { const sp = JSON.parse(process.env.TI_BREAKIT_SPEC || ''); Object.assign(args, { rule: sp.rule, file: sp.file, find: sp.find, replace: sp.replace, note: sp.note, all: sp.all, full: sp.full, 'replay-of': sp.replayOf }); } catch { die('breakit --spec-env needs TI_BREAKIT_SPEC'); }
   }
   if (!args.rule || !args.file || typeof args.find !== 'string' || typeof args.replace !== 'string') {
     die('usage: breakit --rule R7 --file src/x.ts --find "<exact code>" --replace "<broken code>" [--note "..."]   or   breakit --replay [--rule R7,R8]');
@@ -2280,7 +2280,7 @@ function plantBug(root, cfg, state, spec, args) {
   else if (caughtElsewhere.length) verdict = 'caught-elsewhere';
   else verdict = 'missed';
 
-  const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find, replace, ...(spec.all ? { all: true } : {}), note: spec.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length, ...(spec.replayOf ? { replayOf: spec.replayOf } : {}) };
+  const entry = { at: now(), commit: git(root, ['rev-parse', 'HEAD']), rule, file: rel, find, replace, ...(spec.all ? { all: true } : {}), ...(spec.full ? { full: true } : {}), note: spec.note || '', verdict, caughtByRule, caughtElsewhere: caughtElsewhere.slice(0, 10), totalTests: res.tests.length, ...(spec.replayOf ? { replayOf: spec.replayOf } : {}) };
   if (state.feature) {
     // Several planted bugs can finish at once (parallel copies), so the results file is updated under a lock.
     const p = path.join(liveDir(root, state.feature), 'breakit.json');
@@ -2299,7 +2299,7 @@ async function replayBreaks(root, cfg, state, args) {
   const list = readJSON(path.join(liveDir(root, state.feature), 'breakit.json'), []);
   const { staleBreak } = makeStaleness(root);
   const only = typeof args.rule === 'string' ? new Set(args.rule.split(',').map((x) => x.trim()).filter(Boolean)) : null;
-  const key = (b) => JSON.stringify([b.rule, b.file, b.find, b.replace, Boolean(b.all)]);
+  const key = (b) => JSON.stringify([b.rule, b.file, b.find, b.replace, Boolean(b.all), Boolean(b.full)]);
   const current = new Set(list.filter((b) => !staleBreak(b)).map(key));
   const todo = []; const seen = new Set();
   for (const b of list) {
@@ -2316,7 +2316,8 @@ async function replayBreaks(root, cfg, state, args) {
   const tally = {}; const skipped = []; let rigged = null; let next = 0; let done = 0;
   const say = { CAUGHT: 'caught', PARTIAL: 'caught-elsewhere', MISSED: 'missed', INCONCLUSIVE: 'inconclusive', RIGGED: 'rigged' };
   const runOne = (b) => new Promise((resolve) => {
-    const spec = { rule: b.rule, file: b.file, find: b.find, replace: b.replace, note: b.note || '', all: Boolean(b.all), replayOf: b.commit };
+    // The same test scope as the original: a --full planted bug runs the whole suite again.
+    const spec = { rule: b.rule, file: b.file, find: b.find, replace: b.replace, note: b.note || '', all: Boolean(b.all), full: Boolean(b.full), replayOf: b.commit };
     const child = spawn(process.execPath, [SELF, 'breakit', '--spec-env', '--slots', String(jobs)], { cwd: root, env: { ...process.env, TI_BREAKIT_SPEC: JSON.stringify(spec) }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; });
