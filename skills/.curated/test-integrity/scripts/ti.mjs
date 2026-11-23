@@ -2864,16 +2864,16 @@ function realish(abs) {
 }
 
 // [relative path as written, relative path it really points to]; null = outside the repo.
-let GIT_DIRS = null; // absolute .git dirs for this checkout (worktrees share one common dir outside the worktree)
+const GIT_DIRS = new Map(); // checkout -> its absolute .git dirs (worktrees share one common dir outside the worktree)
 function gitDirs(root) {
-  if (GIT_DIRS) return GIT_DIRS;
+  if (GIT_DIRS.has(root)) return GIT_DIRS.get(root);
   const out = [path.join(root, '.git')];
   for (const flag of ['--git-dir', '--git-common-dir']) {
     const d = git(root, ['rev-parse', flag], { allowFail: true });
     if (d) { const abs = path.resolve(root, d); out.push(abs); try { out.push(fs.realpathSync(abs)); } catch {} }
   }
-  GIT_DIRS = [...new Set(out)];
-  return GIT_DIRS;
+  GIT_DIRS.set(root, [...new Set(out)]);
+  return GIT_DIRS.get(root);
 }
 
 // ----- audit blindness (hook) -----
@@ -3319,15 +3319,51 @@ const ROLE_HELP = {
   review: 'You review only. Use `node .test-integrity/ti.mjs breakit ...` to break code on purpose; write findings to the run folder.',
 };
 
+// The checkouts an action could change or read. A path belongs to the nearest checkout above it, so an agent whose
+// session started in one checkout (the main one, say) is still judged by the rules of the worktree it works in.
+function hookRoots(payload, cwd, env) {
+  const roots = new Set();
+  const add = (abs) => { for (const a of [abs, realish(abs)]) { const r = findRoot(a); if (r) roots.add(r); } };
+  const home = (p) => p.replace(/^~(?=\/|$)/, process.env.HOME || '~');
+  const input = payload.tool_input || {};
+  const target = input.file_path || input.notebook_path || input.path;
+  if (target && payload.tool_name !== 'Bash') add(path.resolve(cwd, home(String(target))));
+  if (payload.tool_name === 'Bash') {
+    const cmd = String(input.command || '');
+    // Every folder the command cds into and every path it names, relative ones judged from where it is at the time.
+    let here = cwd;
+    for (const seg of splitSegments(cmd)) {
+      const toks = shellTokens(seg);
+      if (['cd', 'pushd'].includes(toks[0]) && toks[1] && !/[$`]/.test(toks[1])) { here = path.resolve(here, home(toks[1])); add(here); }
+      for (const t of [...toks, ...redirectTargets(seg)]) {
+        const p = home(String(t).replace(/^-[\w-]*=/, ''));
+        if (p.includes('/') && !/[$`]/.test(p)) add(path.resolve(here, p));
+      }
+    }
+    for (const m of cmd.matchAll(/(?:^|[\s=:'"(<>|;&,])((?:~|\.{1,2})?\/[^\s'"`;&|<>(),]+)/g)) add(path.resolve(cwd, home(m[1])));
+  }
+  // The session's own checkout still applies too: an audit there seals copies of its code wherever they are.
+  const own = findRoot(cwd) || (env.CLAUDE_PROJECT_DIR && findRoot(env.CLAUDE_PROJECT_DIR));
+  if (own) roots.add(own);
+  return [...roots];
+}
+
 function hookDecision(payload, env = process.env) {
   const cwd = payload.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
-  const root = findRoot(cwd) || (env.CLAUDE_PROJECT_DIR && findRoot(env.CLAUDE_PROJECT_DIR));
-  if (!root) return { allow: true };
-  const cfg = loadConfig(root);
+  const roots = hookRoots(payload, cwd, env);
+  if (!roots.length) return { allow: true };
   const agent = (payload.agent_type || '').split(':').pop();
   const role = env.TEST_INTEGRITY_ROLE || ROLE_BY_AGENT[agent] || null;
   if (!role) return { allow: true };
+  for (const root of roots) {
+    const d = decideIn(root, payload, role, cwd);
+    if (!d.allow) return d;
+  }
+  return { allow: true };
+}
 
+function decideIn(root, payload, role, cwd) {
+  const cfg = loadConfig(root);
   const kindOf = (r) => (r === null ? 'outside' : kindOfRel(cfg, r));
   const roleAllows = (kind, r) => {
     if (kind === 'outside' || kind === 'tmp') return true;
