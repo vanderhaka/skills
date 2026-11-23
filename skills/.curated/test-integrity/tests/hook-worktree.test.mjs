@@ -91,6 +91,7 @@ test("session in the audit worktree: rules writer can't read a copy of the seale
 test('worktree inside the main checkout: builder can\'t write its rules file', () => blocks(write_(main, 'build', path.join(nested, 'tests', 'RULES.md')), 'nested rules file'));
 test('worktree inside the main checkout: builder can write its app code', () => allows(write_(main, 'build', path.join(nested, 'lib', 'app.mjs')), 'nested app code'));
 test('single checkout: builder still can\'t write the rules file', () => blocks(write_(main, 'build', path.join(main, 'tests', 'RULES.md')), 'rules file'));
+test("single checkout: test writer can't plant a git hook", () => blocks(write_(main, 'tests', path.join(main, '.git', 'hooks', 'pre-commit')), 'git hook'));
 test('single checkout: builder can still write app code', () => allows(write_(main, 'build', path.join(main, 'lib', 'app.mjs')), 'app code'));
 
 for (const role of Object.keys(ROLES)) {
@@ -105,6 +106,18 @@ test("a decoy checkout with a broken config can't switch the hook off", () => {
   write(path.join(decoy, '.test-integrity', 'config.json'), 'null');
   blocks(hook(main, 'build', 'Bash', { command: `echo ${path.join(decoy, 'note')}; echo x >> ${path.join(main, 'tests', 'RULES.md')}` }), 'write after naming a decoy');
 });
+
+for (const [label, from] of [['session in the main checkout', () => main], ['session in the worktree', () => wt]]) {
+  test(`${label}: a config planted in a worktree subfolder doesn't unlock the files around it`, (t) => {
+    const planted = path.join(wt, '.claude', '.test-integrity', 'config.json');
+    write(planted, '{}');
+    t.after(() => fs.rmSync(path.dirname(planted), { recursive: true, force: true }));
+    blocks(write_(from(), 'build', path.join(wt, '.claude', 'settings.json')), 'locked settings under a planted config');
+  });
+}
+
+test("session in a worktree inside the main checkout: test writer can write that worktree's tests", () => allows(write_(nested, 'tests', path.join(nested, 'tests', 'app.test.mjs')), 'nested test file'));
+test("worktree inside the main checkout: builder can't write its locked settings", () => blocks(write_(main, 'build', path.join(nested, '.claude', 'settings.json')), 'nested settings'));
 
 test('no role: the orchestrator is never blocked', () => {
   const r = spawnSync('node', [TI, 'hook'], { cwd: main, env: { ...ENV, CLAUDE_PROJECT_DIR: main }, encoding: 'utf8', input: JSON.stringify({ cwd: main, tool_name: 'Write', tool_input: { file_path: path.join(wt, 'tests', 'app.test.mjs') } }) });

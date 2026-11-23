@@ -65,6 +65,19 @@ function findRoot(start) {
   }
 }
 
+// Every checkout above a path, nearest first. The hook checks them all, so a config an agent writes into a
+// subfolder can't stand in for the checkout around it.
+function findRoots(start) {
+  const out = [];
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.test-integrity', 'config.json'))) out.push(dir);
+    const up = path.dirname(dir);
+    if (up === dir) return out;
+    dir = up;
+  }
+}
+
 function requireRoot() {
   const root = findRoot(process.cwd());
   if (!root) die('no .test-integrity/config.json found. Run `node <kit>/ti.mjs init` in the repo first.');
@@ -3099,6 +3112,25 @@ function auditBashVerdict(cmd, root, cwd, audit, role = 'tests') {
   return null;
 }
 
+// Git worktrees registered inside this checkout (Claude Code puts its own in .claude/worktrees/), as paths relative to
+// it. Each is a checkout with its own rules, so this one treats what's inside them as outside.
+const NESTED = new Map();
+function nestedWorktrees(root) {
+  if (NESTED.has(root)) return NESTED.get(root);
+  let realRoot = root; try { realRoot = fs.realpathSync(root); } catch {}
+  const out = new Set();
+  const trees = (git(root, ['worktree', 'list', '--porcelain'], { allowFail: true }) || '').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+  for (const t of trees) {
+    let real = t; try { real = fs.realpathSync(t); } catch {}
+    for (const [from, to] of [[root, t], [realRoot, real], [root, real], [realRoot, t]]) {
+      const rel = toPosix(path.relative(from, to));
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) out.add(rel);
+    }
+  }
+  NESTED.set(root, [...out]);
+  return NESTED.get(root);
+}
+
 function resolveBoth(root, cwd, p) {
   const abs = path.resolve(cwd, p);
   const real0 = realish(abs);
@@ -3108,8 +3140,10 @@ function resolveBoth(root, cwd, p) {
   let realRoot = root; try { realRoot = fs.realpathSync(root); } catch {}
   const lit = toPosix(path.relative(root, abs));
   const real = toPosix(path.relative(realRoot, realish(abs)));
-  const out = [lit.startsWith('..') ? null : lit];
-  const r2 = real.startsWith('..') ? null : real;
+  const nested = nestedWorktrees(root);
+  const own = (r) => (r.startsWith('..') || nested.some((n) => r === n || r.startsWith(n + '/')) ? null : r);
+  const out = [own(lit)];
+  const r2 = own(real);
   if (r2 !== out[0]) out.push(r2);
   return out;
 }
@@ -3325,7 +3359,7 @@ const ROLE_HELP = {
 // session started in one checkout (the main one, say) is still judged by the rules of the worktree it works in.
 function hookRoots(payload, cwd, env) {
   const roots = new Set();
-  const add = (abs) => { for (const a of [abs, realish(abs)]) { const r = findRoot(a); if (r) roots.add(r); } };
+  const add = (abs) => { for (const a of [abs, realish(abs)]) for (const r of findRoots(a)) roots.add(r); };
   const home = (p) => p.replace(/^~(?=\/|$)/, process.env.HOME || '~');
   const input = payload.tool_input || {};
   const target = input.file_path || input.notebook_path || input.path;
@@ -3345,8 +3379,8 @@ function hookRoots(payload, cwd, env) {
     for (const m of cmd.matchAll(/(?:^|[\s=:'"(<>|;&,])((?:~|\.{1,2})?\/[^\s'"`;&|<>(),]+)/g)) add(path.resolve(cwd, home(m[1])));
   }
   // The session's own checkout still applies too: an audit there seals copies of its code wherever they are.
-  const own = findRoot(cwd) || (env.CLAUDE_PROJECT_DIR && findRoot(env.CLAUDE_PROJECT_DIR));
-  if (own) roots.add(own);
+  const own = findRoots(cwd);
+  for (const r of own.length ? own : env.CLAUDE_PROJECT_DIR ? findRoots(env.CLAUDE_PROJECT_DIR) : []) roots.add(r);
   return [...roots];
 }
 
@@ -3371,7 +3405,7 @@ function decideIn(root, payload, role, cwd) {
     if (kind === 'outside' || kind === 'tmp') return true;
     switch (role) {
       case 'rules': return kind === 'rules' || kind === 'runs';
-      case 'tests': return (kind === 'protected' && !/^(\.test-integrity|\.claude|\.github)\//i.test(r)) || kind === 'runs' || /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(r);
+      case 'tests': return (kind === 'protected' && !/^(\.test-integrity|\.claude|\.github|\.git|\.husky)\//i.test(r)) || kind === 'runs' || /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(r);
       case 'build': return kind === 'app';
       case 'review': return kind === 'runs';
       default: return true;
