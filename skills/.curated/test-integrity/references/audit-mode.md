@@ -35,7 +35,7 @@ Keep the people who decide what "right" means away from the code. Only show them
    - `[test-wrong]`: the test doesn't do what its rule says. It's fixed by a fresh, still-blind test writer through a logged unfreeze that names the rule. Until that unfreeze exists, the report treats it as a must-fix.
    A failing rule with no verdict is a must-fix.
 8. **Proof that passing tests bite.** Break-its on the passing rules, and mutation testing over the whole of the sealed files (there may be no changed lines at all).
-9. **Optional fix phase.** A builder fixes the confirmed bugs. Commits to app code are allowed only after the freeze. The report shows the bugs it found and what was fixed.
+9. **Optional fix phase.** A builder fixes the confirmed bugs on the same run. Commits to app code are allowed only after the freeze. If the audit was finished while the owner decided, `ti reopen <slug>` picks it up again: its tests stay locked, its results stay as first recorded, its review is kept as `audit-review.md`, and code added since is sealed from the test writers too. A rule the owner changed, or a test for a bug the reviewers found, goes in through a logged unfreeze before the build. An older sealed test the fixes contradict can be opened to the test writers in that unfreeze (`--unseal <files>`), only once the results are recorded and only for the files named; the audited code stays sealed. After the build, `ti breakit --replay` plants the earlier bugs again on the fixed code, and a fresh reviewer checks the fixes, marking each reviewer-found bug `[fixed]` or `[blocking]`. The report then gets a build's verdict and shows, for each bug the audit found, whether it's fixed now.
 
 ## History rules for an audit run (CI)
 
@@ -49,6 +49,7 @@ Keep the people who decide what "right" means away from the code. Only show them
 - The verdict reads AUDIT COMPLETE, AUDIT COMPLETE, WITH GAPS, or AUDIT NOT COMPLETE. It's about whether the audit was done properly, not how many bugs it found. The frozen tests of rules judged a bug keep failing until the code is fixed; that's expected and doesn't hold the verdict back.
 - A section lists the bugs found, the rules the judge doubts, the tests the judge fixed, and anything not judged yet.
 - Rules with a bug verdict don't count as failures of the process, and aren't expected to be broken on purpose.
+- Once the audit is reopened to fix its bugs, the report is a build's: READY, READY WITH GAPS or NOT READY. A failing test is a failure again, every high-risk rule needs a current planted bug, and each bug the audit found shows whether it's fixed now.
 
 ## What this can't stop
 
