@@ -694,7 +694,9 @@ function acquireCopy(root, cfg, args) {
 // Verdict commands run here, so uncommitted or hidden changes in the working tree can't affect them.
 function cleanCopy(root, cfg, ref = 'HEAD', opts = {}) {
   const head = git(root, ['rev-parse', ref]);
-  const baseDir = path.join(os.tmpdir(), `ti-${opts.variant || 'clean'}-${sha(root).slice(0, 10)}`);
+  // The real path: on macOS os.tmpdir() is under /var, a link to /private/var, and test runners report files by
+  // their real path, so a copy under the linked name makes every failing test look outside the copy.
+  const baseDir = path.join(realish(os.tmpdir()), `ti-${opts.variant || 'clean'}-${sha(root).slice(0, 10)}`);
   const dir = path.join(baseDir, head.slice(0, 12) + (opts.slot ? `-s${opts.slot}` : ''));
   // Two commands at once (e.g. two test writers running audit-try) must not build the same copy over each other.
   const lock = `${dir}.lock`;
