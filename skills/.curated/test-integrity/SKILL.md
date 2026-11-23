@@ -54,6 +54,8 @@ Once that install PR is merged, run `node .test-integrity/ti.mjs protect` so the
 ## 3. The run
 Agents are in `.claude/agents/`. Spawn them by name so the hook knows who's acting. An orchestrator that launches separate `claude` processes, e.g. per worktree, sets `TEST_INTEGRITY_ROLE=rules|tests|build|review` instead. You never write rules, tests or app code yourself.
 
+**Running in a worktree.** If your session started in one checkout and the run lives in a worktree, either way works. Spawn the agents by name and have them work in the worktree by full path: the hook judges each change by the checkout it lands in. Or start each agent as its own `claude -p` run from inside the worktree, with `TEST_INTEGRITY_ROLE=<role>`. With the first way, the hook that runs is the one installed in the checkout your session started in, so that checkout needs the current install too (`init --update`).
+
 | Step | HIGH | LOW |
 |---|---|---|
 | `ti start <slug> --risk high\|low --brief /tmp/brief.md` (brief = the request, plus what's out of scope) | yes | yes |

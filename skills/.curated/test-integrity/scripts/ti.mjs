@@ -19,7 +19,9 @@ const VERSION = '1.0.0';
 
 // ---------- small helpers ----------
 
-const die = (msg, code = 1) => { process.stderr.write(`ti: ${msg}\n`); process.exit(code); };
+// Inside the hook an error must reach cmdHook's catch, which blocks role agents; exiting with 1 would let the action through.
+let IN_HOOK = false;
+const die = (msg, code = 1) => { if (IN_HOOK) throw new Error(msg); process.stderr.write(`ti: ${msg}\n`); process.exit(code); };
 const readJSON = (p, fallback) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; } };
 const writeJSON = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v, null, 2) + '\n'); };
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -59,6 +61,19 @@ function findRoot(start) {
     if (fs.existsSync(path.join(dir, '.test-integrity', 'config.json'))) return dir;
     const up = path.dirname(dir);
     if (up === dir) return null;
+    dir = up;
+  }
+}
+
+// Every checkout above a path, nearest first. The hook checks them all, so a config an agent writes into a
+// subfolder can't stand in for the checkout around it.
+function findRoots(start) {
+  const out = [];
+  let dir = path.resolve(start);
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.test-integrity', 'config.json'))) out.push(dir);
+    const up = path.dirname(dir);
+    if (up === dir) return out;
     dir = up;
   }
 }
@@ -2866,16 +2881,16 @@ function realish(abs) {
 }
 
 // [relative path as written, relative path it really points to]; null = outside the repo.
-let GIT_DIRS = null; // absolute .git dirs for this checkout (worktrees share one common dir outside the worktree)
+const GIT_DIRS = new Map(); // checkout -> its absolute .git dirs (worktrees share one common dir outside the worktree)
 function gitDirs(root) {
-  if (GIT_DIRS) return GIT_DIRS;
+  if (GIT_DIRS.has(root)) return GIT_DIRS.get(root);
   const out = [path.join(root, '.git')];
   for (const flag of ['--git-dir', '--git-common-dir']) {
     const d = git(root, ['rev-parse', flag], { allowFail: true });
     if (d) { const abs = path.resolve(root, d); out.push(abs); try { out.push(fs.realpathSync(abs)); } catch {} }
   }
-  GIT_DIRS = [...new Set(out)];
-  return GIT_DIRS;
+  GIT_DIRS.set(root, [...new Set(out)]);
+  return GIT_DIRS.get(root);
 }
 
 // ----- audit blindness (hook) -----
@@ -3099,6 +3114,25 @@ function auditBashVerdict(cmd, root, cwd, audit, role = 'tests') {
   return null;
 }
 
+// Git worktrees registered inside this checkout (Claude Code puts its own in .claude/worktrees/), as paths relative to
+// it. Each is a checkout with its own rules, so this one treats what's inside them as outside.
+const NESTED = new Map();
+function nestedWorktrees(root) {
+  if (NESTED.has(root)) return NESTED.get(root);
+  let realRoot = root; try { realRoot = fs.realpathSync(root); } catch {}
+  const out = new Set();
+  const trees = (git(root, ['worktree', 'list', '--porcelain'], { allowFail: true }) || '').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+  for (const t of trees) {
+    let real = t; try { real = fs.realpathSync(t); } catch {}
+    for (const [from, to] of [[root, t], [realRoot, real], [root, real], [realRoot, t]]) {
+      const rel = toPosix(path.relative(from, to));
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) out.add(rel);
+    }
+  }
+  NESTED.set(root, [...out]);
+  return NESTED.get(root);
+}
+
 function resolveBoth(root, cwd, p) {
   const abs = path.resolve(cwd, p);
   const real0 = realish(abs);
@@ -3108,8 +3142,10 @@ function resolveBoth(root, cwd, p) {
   let realRoot = root; try { realRoot = fs.realpathSync(root); } catch {}
   const lit = toPosix(path.relative(root, abs));
   const real = toPosix(path.relative(realRoot, realish(abs)));
-  const out = [lit.startsWith('..') ? null : lit];
-  const r2 = real.startsWith('..') ? null : real;
+  const nested = nestedWorktrees(root);
+  const own = (r) => (r.startsWith('..') || nested.some((n) => r === n || r.startsWith(n + '/')) ? null : r);
+  const out = [own(lit)];
+  const r2 = own(real);
   if (r2 !== out[0]) out.push(r2);
   return out;
 }
@@ -3321,21 +3357,57 @@ const ROLE_HELP = {
   review: 'You review only. Use `node .test-integrity/ti.mjs breakit ...` to break code on purpose; write findings to the run folder.',
 };
 
+// The checkouts an action could change or read. A path belongs to the nearest checkout above it, so an agent whose
+// session started in one checkout (the main one, say) is still judged by the rules of the worktree it works in.
+function hookRoots(payload, cwd, env) {
+  const roots = new Set();
+  const add = (abs) => { for (const a of [abs, realish(abs)]) for (const r of findRoots(a)) roots.add(r); };
+  const home = (p) => p.replace(/^~(?=\/|$)/, process.env.HOME || '~');
+  const input = payload.tool_input || {};
+  const target = input.file_path || input.notebook_path || input.path;
+  if (target && payload.tool_name !== 'Bash') add(path.resolve(cwd, home(String(target))));
+  if (payload.tool_name === 'Bash') {
+    const cmd = String(input.command || '');
+    // Every folder the command cds into and every path it names, relative ones judged from where it is at the time.
+    let here = cwd;
+    for (const seg of splitSegments(cmd)) {
+      const toks = shellTokens(seg);
+      if (['cd', 'pushd'].includes(toks[0]) && toks[1] && !/[$`]/.test(toks[1])) { here = path.resolve(here, home(toks[1])); add(here); }
+      for (const t of [...toks, ...redirectTargets(seg)]) {
+        const p = home(String(t).replace(/^-[\w-]*=/, ''));
+        if (p.includes('/') && !/[$`]/.test(p)) add(path.resolve(here, p));
+      }
+    }
+    for (const m of cmd.matchAll(/(?:^|[\s=:'"(<>|;&,])((?:~|\.{1,2})?\/[^\s'"`;&|<>(),]+)/g)) add(path.resolve(cwd, home(m[1])));
+  }
+  // The session's own checkout still applies too: an audit there seals copies of its code wherever they are.
+  const own = findRoots(cwd);
+  for (const r of own.length ? own : env.CLAUDE_PROJECT_DIR ? findRoots(env.CLAUDE_PROJECT_DIR) : []) roots.add(r);
+  return [...roots];
+}
+
 function hookDecision(payload, env = process.env) {
   const cwd = payload.cwd || env.CLAUDE_PROJECT_DIR || process.cwd();
-  const root = findRoot(cwd) || (env.CLAUDE_PROJECT_DIR && findRoot(env.CLAUDE_PROJECT_DIR));
-  if (!root) return { allow: true };
-  const cfg = loadConfig(root);
+  const roots = hookRoots(payload, cwd, env);
+  if (!roots.length) return { allow: true };
   const agent = (payload.agent_type || '').split(':').pop();
   const role = env.TEST_INTEGRITY_ROLE || ROLE_BY_AGENT[agent] || null;
   if (!role) return { allow: true };
+  for (const root of roots) {
+    const d = decideIn(root, payload, role, cwd);
+    if (!d.allow) return d;
+  }
+  return { allow: true };
+}
 
+function decideIn(root, payload, role, cwd) {
+  const cfg = loadConfig(root);
   const kindOf = (r) => (r === null ? 'outside' : kindOfRel(cfg, r));
   const roleAllows = (kind, r) => {
     if (kind === 'outside' || kind === 'tmp') return true;
     switch (role) {
       case 'rules': return kind === 'rules' || kind === 'runs';
-      case 'tests': return (kind === 'protected' && !/^(\.test-integrity|\.claude|\.github)\//i.test(r)) || kind === 'runs' || /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(r);
+      case 'tests': return (kind === 'protected' && !/^(\.test-integrity|\.claude|\.github|\.git|\.husky)\//i.test(r)) || kind === 'runs' || /^(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/.test(r);
       case 'build': return kind === 'app';
       case 'review': return kind === 'runs';
       default: return true;
@@ -3485,6 +3557,7 @@ function cmdHook() {
   let payload = {};
   try { payload = JSON.parse(raw || '{}'); } catch { process.exit(0); }
   let d;
+  IN_HOOK = true;
   try { d = hookDecision(payload); } catch (e) {
     // Fail closed for workflow agents (a crash must not become a way round the hook); fail open for everyone else.
     const agent = String(payload.agent_type || '').split(':').pop();
