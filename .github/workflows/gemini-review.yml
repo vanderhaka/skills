@@ -1,0 +1,32 @@
+name: 'Gemini Review'
+
+# Second pull request reviewer next to Codex. The workflow itself lives in
+# vanderhaka/pr-reviewers so it is changed in one place for every repo.
+on:
+  pull_request:
+    types: ['opened', 'synchronize', 'reopened', 'ready_for_review']
+  issue_comment:
+    types: ['created']
+
+jobs:
+  review:
+    if: |-
+      (github.event_name == 'pull_request' &&
+        github.event.pull_request.draft == false &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, '@gemini-cli /review') &&
+        contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+    # Job-level, so a comment that doesn't ask for a review (e.g. Codex's) can't cancel a running review.
+    concurrency:
+      group: 'gemini-review-${{ github.event.pull_request.number || github.event.issue.number }}'
+      cancel-in-progress: true
+    permissions:
+      contents: 'read'
+      pull-requests: 'write'
+    uses: 'vanderhaka/pr-reviewers/.github/workflows/gemini-review.yml@main'
+    with:
+      additional_context: "${{ github.event_name == 'issue_comment' && github.event.comment.body || '' }}"
+    secrets:
+      GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
