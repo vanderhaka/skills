@@ -1,5 +1,5 @@
 // The role hook must judge an action by the checkout it changes, even when the Claude session started in another one.
-// Run: node --test skills/.curated/test-integrity/tests/
+// Run: node --test 'skills/.curated/test-integrity/tests/*.test.mjs'
 // TI_UNDER_TEST=<path to ti.mjs> runs the same cases against another copy of the tool.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
