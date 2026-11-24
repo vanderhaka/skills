@@ -1,0 +1,71 @@
+name: 'Tests'
+
+# Runs every test suite in the repo when skills, their tests, the repo scripts or this workflow change.
+# Cost limits: one job per push, on ubuntu-latest only (no macOS or Windows runners), a 10-minute job cap
+# (the suites take about a minute), and a newer push to the same ref cancels the older run. No schedule,
+# no matrix, no secrets, no third-party API calls. Workflow permissions are read-only.
+on:
+  pull_request:
+    paths:
+      - 'skills/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'hooks/**'
+      - 'templates/**'
+      - 'README.md'
+      - '.github/workflows/tests.yml'
+  push:
+    branches: ['main']
+    paths:
+      - 'skills/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - 'hooks/**'
+      - 'templates/**'
+      - 'README.md'
+      - '.github/workflows/tests.yml'
+
+concurrency:
+  group: 'tests-${{ github.ref }}'
+  cancel-in-progress: true
+
+permissions:
+  contents: 'read'
+
+jobs:
+  tests:
+    runs-on: 'ubuntu-latest'
+    timeout-minutes: 10
+    steps:
+      - uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1' # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - uses: 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0' # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: 'Install pytest'
+        run: 'python -m pip install pytest==8.3.3'
+
+      # Every later step runs even if an earlier one failed, so one run shows every failing suite.
+      - name: 'Skill and hook checks (Python)'
+        if: '${{ !cancelled() }}'
+        run: 'python -m pytest -q tests skills/.curated'
+
+      - name: 'Node tests: test-integrity and seo-loop'
+        if: '${{ !cancelled() }}'
+        run: "node --test 'skills/.curated/**/*.test.mjs'"
+
+      - name: 'Shell tests: git-repo-sync'
+        if: '${{ !cancelled() }}'
+        run: 'bash skills/.curated/git-repo-sync/scripts/test-git-repo-sync.sh'
+
+      - name: 'Published skill inventory'
+        if: '${{ !cancelled() }}'
+        run: 'python scripts/validate_skills.py'
