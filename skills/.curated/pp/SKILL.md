@@ -84,3 +84,13 @@ Do not rewrite unless asked. Identify up to five of the smallest changes that ma
 ## Output style
 
 Be practical and compact. Emit the prompt in a single fenced code block so its boundaries are unambiguous; inside it, wrap any pasted code, logs, or source text in labelled delimiters that separate it from the instructions. Default to one best prompt, not a menu of near-duplicates. Offer a shorter variant only when it serves a distinct use.
+
+## After the prompt: new thread or clipboard
+
+Claude Code only; Codex skips this section and just shows the prompt.
+
+After the prompt's code block, ask with a choice card (AskUserQuestion; if there is none, one line of text): **Start new thread now** (recommended, first) or **Copy to clipboard**. Never start a thread unless the user picks it.
+
+- **Start new thread now:** call `create_session` (claude-code-remote MCP) with the full prompt as `prompt` and a short `title` from its objective. Leave out `environment_id`, `model`, `effort` and `permission_mode`, so it runs in this session's place and settings. Call `get_session` once, then report its title and whether it is running or still waiting to start. Do not start the prompt's work here.
+- **Copy to clipboard:** `pbcopy` the prompt and say it's there.
+- **No `create_session` tool** on this surface: copy to the clipboard instead and say in one line why no thread was started.

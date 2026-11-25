@@ -6,6 +6,8 @@ Use it when you want a strong new-task brief, a prompt review, or a reliable pro
 
 Invoke it by name: `$pp` in Codex, `/pp` in Claude Code.
 
+In Claude Code, after writing a prompt it asks with a card whether to start a new thread with it now (in the same place as the current session) or copy it to the clipboard. Where no session-creation tool exists, it copies to the clipboard.
+
 Example:
 
     /pp Create a Codex prompt to audit our checkout flow. It must be read-only, inspect the rendered UI, and give developer-ready findings.
