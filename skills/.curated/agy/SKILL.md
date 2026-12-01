@@ -18,13 +18,13 @@ Allowed by Google's terms since 1 Dec 2026: Section 6 of https://antigravity.goo
    ~/.claude/skills/agy/scripts/agy-ask.sh --dir /path/to/repo /path/to/prompt.md
    ```
 
-   Options: `--model SLUG` (default `gemini-4-hydrogen-high`), `--timeout 20m` (default 10m), `--continue <conversation id>` for a follow-up in the same conversation, `--allow-edits` only when James wants Gemini to change files.
+   Options: `--model SLUG` (default `gemini-4-neon-low`), `--timeout 20m` (default 10m), `--continue <conversation id>` for a follow-up in the same conversation, `--allow-edits` only when James wants Gemini to change files.
 3. The answer prints to stdout. The conversation id, status and time print to stderr; keep the id if you may follow up.
 4. Run it in the background (`run_in_background`) if it may take more than ~2 minutes. Several questions can run in parallel.
 
 ## Models
 
-The list changes often, so run `agy models` when the default fails with "not recognized". Gemini 4 Neon, Carbon and Hydrogen each come in low/medium/high (some xhigh). Default is Hydrogen High: in tests on 1 Dec 2026 it matched Neon High's accuracy at about 2.5x the speed (105s vs 269s on a hard 7-question set). Use `gemini-4-neon-high` when James wants the most thorough review and time doesn't matter, and `gemini-4-hydrogen-low` for quick checks. `agy` also lists Claude models; don't use those, since the point is a non-Claude opinion.
+The list changes often, so run `agy models` when the default fails with "not recognized". Gemini 4 Neon, Carbon and Hydrogen each come in low/medium/high (some xhigh). Default is Neon Low: on 8 real bugs from open-source projects (1 Dec 2026) it fixed all 8 correctly with small, focused changes, averaging about 2 minutes. Use `gemini-4-neon-high` for slow, thorough reviews (also 8/8, about 9 minutes). Avoid `gemini-4-hydrogen-low` for anything security-sensitive: it was fastest but left a regex slowdown attack open in one of the 8. `agy` also lists Claude models; don't use those, since the point is a non-Claude opinion.
 
 ## Notes from testing (agy 1.5.21)
 
