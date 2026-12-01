@@ -22,6 +22,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 
 ### Curated Skill Inventory
 
+- `agy` — ask Gemini through the Antigravity CLI for a non-Claude second opinion, review or delegated codebase read.
 - `ask-james` — dispatch broad or ambiguous work to the right curated skill.
 - `cap` — verify, exact-stage, commit, and push intended work safely.
 - `cap-pr` — verify, repair, auto-merge, and clean up intended work through a guarded GitHub pull request.
