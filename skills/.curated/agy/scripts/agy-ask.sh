@@ -5,7 +5,7 @@
 # Prints the answer to stdout; prints "conversation: <id>" to stderr for follow-ups.
 set -euo pipefail
 
-model="gemini-4-neon-high"
+model="gemini-4-hydrogen-high"
 dir="$PWD"
 conv=""
 timeout="10m"
