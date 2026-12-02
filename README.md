@@ -87,6 +87,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 - `harsh-persona-review` — 15 persona subagents each really use the running web or iOS app, findings are verified by reproduction, and a plain-English HTML report gives a fix or 2-3 fix options per issue.
 - `invariant-audit` — prevent and verify cross-layer feature failures by tracing authority through gates, side effects, state, outputs, tests, packaging, and completion claims.
 - `issue-fix-strategy` — chat-only executive triage for any issue source, with priority, fix approach, proof, and next-step routing.
+- `james-voice` — write like James actually talks, in chat replies to him and in emails or messages sent in his name, built from his real sent mail.
 - `launch-critical-sweep` — find confirmed P0/P1 launch blockers before go-live.
 - `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch UI/UX/E2E audits with fresh browser evidence.
 - `portrait-turnaround` — turn a described look into a consistent 3x3 video-reference grid with six head angles and three expressions.

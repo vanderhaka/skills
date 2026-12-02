@@ -38,6 +38,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 - `harsh-persona-review` — 15 persona agents really use the running app, verify what's broken, and publish an HTML report with fix options.
 - `invariant-audit` — prevent and verify cross-layer feature failures across authority, gates, side effects, state, outputs, tests, packaging, and evidence claims.
 - `issue-fix-strategy` — triage messy issues, findings, logs, screenshots, or diagnostics into a fix order.
+- `james-voice` — write like James talks: plain, short and casual, in chat and in emails sent in his name.
 - `launch-critical-sweep` — find confirmed P0/P1 blockers before launch.
 - `playwright-ux-review` — run targeted route/claim reviews, named-flow reviews, or explicit broad launch audits with fresh browser evidence.
 - `portrait-turnaround` — create a consistent 3x3 video-reference grid with six head angles and three expressions.
