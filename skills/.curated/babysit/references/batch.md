@@ -21,9 +21,9 @@ Repeat until every PR is merged or has dropped out:
 2. Fix every `RED` PR as one of its rounds, in a babysit worktree (below). The PRs are independent, so fix several side by side where your harness has subagents, one writer per PR.
 3. Move `next`:
    - `merge`: merge it (SKILL.md step 4).
-   - `catch_up`: in its worktree, `git fetch origin` then `git merge origin/<base>`, and push. A catch-up with no conflicts is not a round; one that needed conflicts resolved is. Then `watch --pr <n>` until it settles: `GREEN` merges, `RED` gets fixed as a round.
+   - `catch_up`: in its worktree, `git fetch origin` then `git merge origin/<base>`, and push. A catch-up with no conflicts is not a round but uses one of the PR's 3 catch-ups (SKILL.md step 3); one that needed conflicts resolved is a round. Then `watch --pr <n>` until it settles: `GREEN` merges, `RED` gets fixed as a round.
    - `null`: nothing can move yet. If any PR is `WAITING`, `watch --pr` the first one in order. Otherwise every PR left has dropped out; go to step 3.
-4. A PR drops out of the train, with its reason, when it goes `NEEDS_HUMAN`, runs out of rounds, waits five `watch` runs in a row on one head, or hits a stop reason from SKILL.md step 3. The rest carry on.
+4. A PR drops out of the train, with its reason, when it goes `NEEDS_HUMAN`, runs out of rounds or catch-ups, waits five `watch` runs in a row on one head, or hits a stop reason from SKILL.md step 3. The rest carry on.
 
 Done when every PR in the list is `MERGED` or has dropped out with a named reason.
 

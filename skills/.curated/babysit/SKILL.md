@@ -57,7 +57,7 @@ Done when the verdict is anything but `WAITING`.
 
 ## 3. Fix one round
 
-You get **3 rounds**. A round is one push (or one re-run of a flaky job) made to turn red into green. Answering review comments, marking a draft ready, and catching up with the base when nothing conflicts are not rounds.
+You get **3 rounds**. A round is one push (or one re-run of a flaky job) made to turn red into green. Answering review comments, marking a draft ready, and catching up with the base when nothing conflicts are not rounds. Catch-ups have their own cap of **3 per PR**: needing a fourth means the base moves faster than this PR can land, so stop and go to step 5.
 
 Clear every blocker in the verdict, then push once:
 
