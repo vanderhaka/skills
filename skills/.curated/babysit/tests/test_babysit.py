@@ -64,9 +64,9 @@ def thread(n_comments=1, resolved=False, tid="PRRT_1", cid=99):
     return {"id": tid, "isResolved": resolved, "isOutdated": False, "comments": {"nodes": nodes}}
 
 
-def run(pr=None, threads=None, comments=None, grace=10, skip=None):
+def run(pr=None, threads=None, comments=None, grace=10, skip=None, behind_ok=False):
     return B.classify(pr or make_pr(), REPO, threads or [], comments if comments is not None
-                      else [codex(), claude()], NOW, grace, skip)
+                      else [codex(), claude()], NOW, grace, skip, behind_ok=behind_ok)
 
 
 class ClassifyTests(unittest.TestCase):
@@ -217,6 +217,131 @@ class ClassifyTests(unittest.TestCase):
         before = copy.deepcopy(pr)
         run(pr)
         self.assertEqual(pr, before)
+
+
+class BehindOkTests(unittest.TestCase):
+    def test_behind_only(self):
+        pr = make_pr(mergeStateStatus="BEHIND")
+        r = run(pr, behind_ok=True)
+        self.assertEqual(r["verdict"], "BEHIND")
+        self.assertIn("branch is behind main", r["blockers"])
+        self.assertEqual(run(pr)["verdict"], "RED")
+
+    def test_behind_with_other_faults(self):
+        failed = make_pr(mergeStateStatus="BEHIND",
+                         statusCheckRollup=[check("tests", conclusion="FAILURE")])
+        r = run(failed, behind_ok=True)
+        self.assertEqual(r["verdict"], "RED")
+        self.assertIn("branch is behind main", r["blockers"])
+        pending = make_pr(mergeStateStatus="BEHIND",
+                          statusCheckRollup=[check("tests", status="IN_PROGRESS", conclusion=None)])
+        self.assertEqual(run(pending, behind_ok=True)["verdict"], "WAITING")
+
+    def test_behind_ranks_below_needs_human(self):
+        pr = make_pr(mergeStateStatus="BEHIND", reviewDecision="REVIEW_REQUIRED")
+        self.assertEqual(run(pr, behind_ok=True)["verdict"], "NEEDS_HUMAN")
+
+    def test_title_and_size(self):
+        r = run(make_pr(title="Fix it", additions=30, deletions=12))
+        self.assertEqual((r["pr"]["title"], r["pr"]["size"]), ("Fix it", 42))
+        self.assertEqual(run()["pr"]["size"], 0)
+        self.assertNotIn("files", r["pr"])
+
+
+class PlanBatchTests(unittest.TestCase):
+    def test_merged_prs_do_not_count_as_overlaps(self):
+        entries = [
+            {"number": 1, "verdict": "MERGED", "size": 5, "files": ["a.py"]},
+            {"number": 2, "verdict": "BEHIND", "size": 50, "files": ["a.py"]},
+            {"number": 3, "verdict": "BEHIND", "size": 10, "files": ["b.py", "c.py"]},
+            {"number": 4, "verdict": "BEHIND", "size": 20, "files": ["c.py"]},
+        ]
+        ordered, nxt = B.plan_batch(entries)
+        by_number = {e["number"]: e["overlaps"] for e in ordered}
+        self.assertEqual(by_number[2], [])
+        self.assertEqual(by_number[3], [4])
+        self.assertEqual(nxt, {"number": 2, "action": "catch_up"})
+
+    def e(self, number, verdict="GREEN", size=10, files=()):
+        return {"number": number, "verdict": verdict, "size": size, "files": list(files)}
+
+    def test_overlaps_and_order(self):
+        entries = [self.e(1, size=5, files=["a", "b"]), self.e(2, size=50, files=["c"]),
+                   self.e(3, size=1, files=["b"]), self.e(4, size=20, files=["z"]),
+                   self.e(5, size=20, files=["y"])]
+        ordered, nxt = B.plan_batch(entries)
+        self.assertEqual([e["number"] for e in ordered], [4, 5, 2, 3, 1])
+        by = {e["number"]: e["overlaps"] for e in ordered}
+        self.assertEqual(by, {1: [3], 2: [], 3: [1], 4: [], 5: []})
+        self.assertEqual(nxt, {"number": 4, "action": "merge"})
+
+    def test_next_prefers_green_over_behind(self):
+        entries = [self.e(1, "BEHIND", size=1), self.e(2, "GREEN", size=9), self.e(3, "RED")]
+        self.assertEqual(B.plan_batch(entries)[1], {"number": 2, "action": "merge"})
+
+    def test_next_falls_back_to_behind_then_none(self):
+        entries = [self.e(1, "WAITING", size=1), self.e(2, "BEHIND", size=9),
+                   self.e(3, "BEHIND", size=4)]
+        self.assertEqual(B.plan_batch(entries)[1], {"number": 3, "action": "catch_up"})
+        rest = [self.e(1, "RED"), self.e(2, "WAITING"), self.e(3, "NEEDS_HUMAN"), self.e(4, "ERROR")]
+        self.assertIsNone(B.plan_batch(rest)[1])
+        self.assertEqual(B.plan_batch([]), ([], None))
+
+
+class BatchCommandTests(unittest.TestCase):
+    def fixtures(self):
+        def pr(n, files, **over):
+            return {"pr": make_pr(number=n, headRefName=f"b{n}", title=f"T{n}", additions=n, deletions=1,
+                                  files=[{"path": f} for f in files], **over),
+                    "threads": [], "comments": [codex(), claude()]}
+        return {11: pr(11, ["a", "b"]), 12: pr(12, ["b"], mergeStateStatus="BEHIND"),
+                13: None}
+
+    def run_batch(self, prs):
+        data = self.fixtures()
+
+        def fake_pr(n, repo, info):
+            if data[n] is None:
+                raise B.GhError("boom")
+            return data[n]
+
+        with mock.patch.object(B, "fetch_repo", return_value=REPO), \
+                mock.patch.object(B, "fetch_pr", side_effect=fake_pr):
+            return B.get_batch(prs, "@me", "o/r", 10, [])
+
+    def test_batch(self):
+        out = self.run_batch([13, 12, 11])
+        self.assertEqual(list(out), ["verdict", "repo", "default_branch", "next", "prs"])
+        self.assertEqual((out["verdict"], out["repo"], out["default_branch"]), ("BATCH", "o/r", "main"))
+        by = {p["number"]: p for p in out["prs"]}
+        self.assertEqual(by[13]["verdict"], "ERROR")
+        self.assertEqual(by[13]["error"], "boom")
+        self.assertEqual(by[11]["verdict"], "GREEN")
+        self.assertEqual(by[12]["verdict"], "BEHIND")
+        self.assertEqual((by[11]["files"], by[11]["size"], by[11]["overlaps"]), (2, 12, [12]))
+        self.assertEqual(by[12]["overlaps"], [11])
+        self.assertEqual(set(by[11]), {"number", "title", "head", "head_sha", "base", "verdict",
+                                        "blockers", "size", "files", "overlaps", "failed_checks",
+                                        "threads"})
+        self.assertEqual([p["number"] for p in out["prs"]], [13, 11, 12])
+        self.assertEqual(out["next"], {"number": 11, "action": "merge"})
+
+    def test_empty_and_listing(self):
+        calls = []
+
+        def fake_gh(args, expect_json=True):
+            calls.append(args)
+            return []
+
+        with mock.patch.object(B, "fetch_repo", return_value=REPO), mock.patch.object(B, "gh", fake_gh):
+            out = B.get_batch([], "@me", "o/r", 10, [])
+        self.assertEqual((out["prs"], out["next"]), ([], None))
+        self.assertEqual(calls[0], ["pr", "list", "-R", "o/r", "--author", "@me", "--state",
+                                    "open", "--limit", "100", "--json", "number"])
+
+    def test_repo_failure_is_error(self):
+        with mock.patch.object(B, "fetch_repo", side_effect=B.GhError("nope")):
+            self.assertEqual(B.get_batch([1], "@me", None, 10, []), {"verdict": "ERROR", "error": "nope"})
 
 
 class WatchTests(unittest.TestCase):

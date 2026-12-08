@@ -73,7 +73,7 @@ The **Curated Skills** list below is the human-facing publication inventory. The
 
 - `agy` — ask Google's Gemini models through the Antigravity CLI for a second opinion, review, research or delegated codebase work, picking Neon Low or Neon High per task.
 - `ask-james` — dispatch broad or ambiguous work to the right curated skill with one recommendation and one optional alternative.
-- `babysit` — open the current branch's PR if needed, watch it on a one-minute loop, fix what breaks in up to 3 rounds, and squash-merge into main once green.
+- `babysit` — open the current branch's PR if needed, watch it on a one-minute loop, fix what breaks in up to 3 rounds, and squash-merge into main once green, or land a batch of PRs one at a time as a train.
 - `cap` — check, repair safe verification failures, commit exact intended files, and push safely, with fast/dry-run/verify/only/watch/release modes.
 - `codebase-design` — shared architecture discipline for deep modules, clean interfaces, seams, adapters, and test surfaces.
 - `code-review` — harsh unified code review workflow for PRs, diffs, changed files, or plans, including `one` mode for a single high-impact finding and `strict` mode for thermo-nuclear maintainability scrutiny.

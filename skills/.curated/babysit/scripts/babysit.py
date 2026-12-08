@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Report what state a GitHub PR is in, so an agent knows what to do next.
 
-Subcommands: status (one pass), watch (loop until not WAITING), reply (answer
-and optionally resolve a review thread). Plain stdlib, calls the `gh` CLI, and
+Subcommands: status (one pass), watch (loop until not WAITING), batch (classify
+and order many PRs), reply (answer and optionally resolve a review thread). Plain stdlib, calls the `gh` CLI, and
 prints JSON on stdout.
 """
 from __future__ import annotations
@@ -13,13 +13,15 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 REPLY_PREFIXES = ("Fixed:", "Declined:", "Wrong:")
 PR_FIELDS = (
     "number,url,state,isDraft,baseRefName,headRefName,headRefOid,mergeable,"
-    "mergeStateStatus,reviewDecision,statusCheckRollup,createdAt,commits,author"
+    "mergeStateStatus,reviewDecision,statusCheckRollup,createdAt,commits,author,"
+    "title,additions,deletions,files"
 )
 THREADS_QUERY = (
     "query($owner:String!,$name:String!,$number:Int!){"
@@ -79,11 +81,15 @@ def parse_paginated(text: str) -> List[Any]:
     return items
 
 
-def fetch(pr_number: Optional[int], repo: Optional[str]) -> Dict[str, Any]:
+def fetch_repo(repo: Optional[str]) -> Dict[str, Any]:
+    return gh(["repo", "view"] + ([repo] if repo else [])
+              + ["--json", "nameWithOwner,defaultBranchRef"])
+
+
+def fetch_pr(pr_number: Optional[int], repo: Optional[str],
+             repo_info: Dict[str, Any]) -> Dict[str, Any]:
     pr_args = ["pr", "view"] + ([str(pr_number)] if pr_number else [])
     pr = gh(pr_args + _repo_flag(repo) + ["--json", PR_FIELDS])
-    repo_info = gh(["repo", "view"] + ([repo] if repo else [])
-                   + ["--json", "nameWithOwner,defaultBranchRef"])
     owner, name = repo_info["nameWithOwner"].split("/", 1)
     number = pr["number"]
     data = gh(["api", "graphql", "-f", f"query={THREADS_QUERY}", "-f", f"owner={owner}",
@@ -93,7 +99,14 @@ def fetch(pr_number: Optional[int], repo: Optional[str]) -> Dict[str, Any]:
     raw = gh(["api", "--paginate", f"repos/{owner}/{name}/issues/{number}/comments"],
              expect_json=False)
     comments = parse_paginated(raw)
-    return {"pr": pr, "repo": repo_info, "threads": threads, "comments": comments}
+    return {"pr": pr, "threads": threads, "comments": comments}
+
+
+def fetch(pr_number: Optional[int], repo: Optional[str]) -> Dict[str, Any]:
+    repo_info = fetch_repo(repo)
+    data = fetch_pr(pr_number, repo, repo_info)
+    data["repo"] = repo_info
+    return data
 
 
 # ------------------------------------------------------------ pure classify
@@ -209,7 +222,8 @@ def latest_push(pr: Dict[str, Any], created: Optional[datetime]) -> Optional[dat
 
 def classify(pr: Dict[str, Any], repo: Dict[str, Any], threads: List[Dict[str, Any]],
              comments: List[Dict[str, Any]], now: datetime, review_grace: float,
-             skip_reviewers: Optional[List[str]] = None) -> Dict[str, Any]:
+             skip_reviewers: Optional[List[str]] = None,
+             behind_ok: bool = False) -> Dict[str, Any]:
     skip = {s.lower() for s in (skip_reviewers or [])}
     default_branch = ((repo or {}).get("defaultBranchRef") or {}).get("name") or ""
     base = pr.get("baseRefName") or ""
@@ -227,6 +241,8 @@ def classify(pr: Dict[str, Any], repo: Dict[str, Any], threads: List[Dict[str, A
         "head_sha": head_sha, "is_draft": bool(pr.get("isDraft")),
         "mergeable": mergeable, "merge_state": merge_state,
         "review_decision": decision, "minutes_since_push": since_push,
+        "title": pr.get("title"),
+        "size": int(pr.get("additions") or 0) + int(pr.get("deletions") or 0),
     }
     state = (pr.get("state") or "").upper()
     if state in ("MERGED", "CLOSED"):
@@ -253,7 +269,8 @@ def classify(pr: Dict[str, Any], repo: Dict[str, Any], threads: List[Dict[str, A
         red.append(f"check failed: {f['name']}")
     if mergeable == "CONFLICTING" or merge_state == "DIRTY":
         red.append(f"merge conflict with {base}")
-    if merge_state == "BEHIND":
+    behind = merge_state == "BEHIND"
+    if behind and not behind_ok:
         red.append(f"branch is behind {base}")
     if info["is_draft"]:
         red.append("PR is a draft")
@@ -285,6 +302,10 @@ def classify(pr: Dict[str, Any], repo: Dict[str, Any], threads: List[Dict[str, A
         human.append("merge is blocked by branch rules")
     if default_branch and base != default_branch:
         human.append(f"PR targets {base}, not the default branch {default_branch}")
+    if behind and behind_ok:
+        wait_behind = [f"branch is behind {base}"]
+    else:
+        wait_behind = []
 
     if red:
         verdict = "RED"
@@ -292,10 +313,12 @@ def classify(pr: Dict[str, Any], repo: Dict[str, Any], threads: List[Dict[str, A
         verdict = "WAITING"
     elif human:
         verdict = "NEEDS_HUMAN"
+    elif behind and behind_ok:
+        verdict = "BEHIND"
     else:
         verdict = "GREEN"
     return {"verdict": verdict, "pr": info, "checks": checks, "reviewers": reviewers,
-            "threads": needs_answer, "blockers": red + wait + human}
+            "threads": needs_answer, "blockers": red + wait + human + wait_behind}
 
 
 # ------------------------------------------------------------------ commands
@@ -311,6 +334,69 @@ def get_status(pr_number: Optional[int], repo: Optional[str], review_grace: floa
     now = datetime.now(timezone.utc)
     return classify(data["pr"], data["repo"], data["threads"], data["comments"],
                     now, review_grace, skip)
+
+
+def plan_batch(entries: List[Dict[str, Any]]):
+    """Order PRs so the least-overlapping, smallest land first; pick the next move."""
+    done = {"MERGED", "CLOSED"}
+    file_sets = [set(e.get("files") or []) for e in entries]
+    ordered = []
+    for i, e in enumerate(entries):
+        # Only PRs still in the train can collide with this one.
+        overlaps = sorted(entries[j]["number"] for j in range(len(entries))
+                          if j != i and entries[j].get("verdict") not in done
+                          and file_sets[i] & file_sets[j])
+        ordered.append(dict(e, overlaps=overlaps))
+    ordered.sort(key=lambda e: (len(e["overlaps"]), e.get("size") or 0, e["number"]))
+    for verdict, action in (("GREEN", "merge"), ("BEHIND", "catch_up")):
+        for e in ordered:
+            if e.get("verdict") == verdict:
+                return ordered, {"number": e["number"], "action": action}
+    return ordered, None
+
+
+def _batch_entry(number: int, repo: Optional[str], repo_info: Dict[str, Any], now: datetime,
+                 review_grace: float, skip: Optional[List[str]]) -> Dict[str, Any]:
+    try:
+        data = fetch_pr(number, repo, repo_info)
+    except GhError as e:
+        return {"number": number, "verdict": "ERROR", "error": str(e), "size": 0, "files": []}
+    res = classify(data["pr"], repo_info, data["threads"], data["comments"], now,
+                   review_grace, skip, behind_ok=True)
+    info = res["pr"]
+    files = [f.get("path") for f in data["pr"].get("files") or [] if f.get("path")]
+    return {"number": number, "title": info["title"], "head": info["head"],
+            "head_sha": info["head_sha"], "base": info["base"], "verdict": res["verdict"],
+            "blockers": res["blockers"], "size": info["size"], "files": files,
+            "failed_checks": res["checks"]["failed"], "threads": res["threads"]}
+
+
+def get_batch(prs: Optional[List[int]], author: str, repo: Optional[str],
+              review_grace: float, skip: Optional[List[str]]) -> Dict[str, Any]:
+    try:
+        repo_info = fetch_repo(repo)
+        if not prs:
+            listed = gh(["pr", "list"] + _repo_flag(repo) + ["--author", author, "--state",
+                        "open", "--limit", "100", "--json", "number"])
+            prs = [p["number"] for p in listed or []]
+    except GhError as e:
+        return {"verdict": "ERROR", "error": str(e)}
+    now = datetime.now(timezone.utc)
+    entries: List[Dict[str, Any]] = []
+    if prs:
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            entries = list(pool.map(
+                lambda n: _batch_entry(n, repo, repo_info, now, review_grace, skip), prs))
+    ordered, nxt = plan_batch(entries)
+    out = []
+    for e in ordered:
+        item = dict(e, files=len(e["files"]))
+        if e["verdict"] == "ERROR":
+            item.pop("overlaps", None)
+        out.append(item)
+    return {"verdict": "BATCH", "repo": repo_info["nameWithOwner"],
+            "default_branch": (repo_info.get("defaultBranchRef") or {}).get("name"),
+            "next": nxt, "prs": out}
 
 
 def _emit(result: Dict[str, Any]) -> int:
@@ -363,6 +449,12 @@ def build_parser() -> argparse.ArgumentParser:
     common(w)
     w.add_argument("--interval", type=float, default=60)
     w.add_argument("--max-minutes", type=float, default=9)
+    b = sub.add_parser("batch")
+    b.add_argument("--pr", type=int, action="append", default=[])
+    b.add_argument("--author", default="@me")
+    b.add_argument("--repo")
+    b.add_argument("--review-grace", type=float, default=10)
+    b.add_argument("--skip-reviewer", action="append", default=[])
     r = sub.add_parser("reply")
     r.add_argument("--pr", type=int, required=True)
     r.add_argument("--comment-id", required=True)
@@ -382,6 +474,9 @@ def main(argv: Optional[List[str]] = None) -> int:
                                               args.skip_reviewer),
                            args.interval, args.max_minutes)
             return _emit(result)
+        if args.cmd == "batch":
+            return _emit(get_batch(args.pr, args.author, args.repo, args.review_grace,
+                                   args.skip_reviewer))
         result = reply(args.pr, args.comment_id, args.body, args.thread_id, args.repo)
         print(json.dumps(result, indent=2))
         return 0
