@@ -183,7 +183,7 @@ Do not manufacture findings. State directly when no code defect is confirmed.
   as its specialist lane for cross-layer contract completeness.
 - `launch-critical-sweep` owns the final catastrophic go-live decision.
 - `issue-fix-strategy` prioritizes accepted findings.
-- `cap` and `cap-pr` own commit, push, PR, and merge actions only when requested.
+- `cap` and `babysit` own commit, push, PR, and merge actions only when requested.
 
 This skill never authorizes live probes, provider changes, migration
 application, deletion, sending, deployment, scheduling, commit, or push.
