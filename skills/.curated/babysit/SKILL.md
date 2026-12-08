@@ -30,8 +30,9 @@ Run `status`.
 - `NO_PR`: open one.
   1. On the default branch, create a branch named for the change first.
   2. Commit any uncommitted work that belongs to this change, staging files by name. Leave unrelated files and anything secret (`.env*`, keys, tokens) out. Ask the user if you can't tell which files belong.
-  3. `git push -u origin HEAD`
-  4. `gh pr create --base <default branch>` with a title that says what changes and a body that says why and how it was checked. Use the repo's PR template if it has one.
+  3. Run the repo's quick checks that cover the changed files (their tests, the linter on them) and fix what they catch, so CI doesn't spend a round on it.
+  4. `git push -u origin HEAD`
+  5. `gh pr create --base <default branch>` with a title that says what changes and a body that says why and how it was checked. Use the repo's PR template if it has one.
 - Any other verdict: the PR exists. Go to step 2.
 
 Done when `status` describes an open PR for this branch.

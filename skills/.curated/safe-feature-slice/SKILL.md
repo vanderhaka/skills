@@ -79,4 +79,4 @@ Report intentional changes separately from preserved behaviors, list fresh evide
 - `feature-orchestrator`: whole-feature execution with one canonical graph.
 - `code-review`: general correctness and structural review after implementation.
 - `launch-critical-sweep`: catastrophic go-live blockers.
-- `cap` / `cap-pr`: commit, push, PR, and merge only when requested.
+- `cap` / `babysit`: commit, push, PR, and merge only when requested.

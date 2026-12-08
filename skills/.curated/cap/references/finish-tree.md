@@ -81,7 +81,7 @@ Intent: <summary>
 Is this task done?
 1. Done: land on <default>, push, and remove this branch and worktree. Also `continue` or `yes`.
 2. Not yet: commit and push this branch only. Also `no`.
-3. Done, but open a PR instead. Hands off to cap-pr.
+3. Done, but open a PR instead. Hands off to babysit.
 4. Commit only; do not push.
 ```
 
