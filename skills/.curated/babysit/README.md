@@ -15,6 +15,8 @@
 4. Answers review comments: fixes the real ones, replies with a reason to the rest.
 5. Merges when green, then reports what it fixed and anything it declined.
 
+Got several PRs, say from fixing a batch of issues in parallel? Ask it to babysit them all. It runs them as one train: fixes each PR's own problems, then merges them one at a time, catching each one up with `main` just before its turn so they don't keep knocking each other out of date.
+
 ## Safety Boundaries
 
 - It never force-pushes, rebases, merges with admin rights, or weakens a test or CI step to get green.
