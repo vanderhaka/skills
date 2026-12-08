@@ -24,6 +24,7 @@ Keep summaries short. Do not include plugin/system skills unless the user explic
 
 - `agy` — ask Gemini through the Antigravity CLI for a non-Claude second opinion, review or delegated codebase read.
 - `ask-james` — dispatch broad or ambiguous work to the right curated skill.
+- `babysit` — open the branch's PR if needed, watch it every minute, fix what breaks in up to 3 rounds, and merge when green.
 - `cap` — verify, exact-stage, commit, and push intended work safely.
 - `cap-pr` — verify, repair, auto-merge, and clean up intended work through a guarded GitHub pull request.
 - `code-review` — harsh correctness, safety, test, and maintainability review, including `one` mode (single biggest issue) and `strict` mode (thermo-nuclear maintainability scrutiny).
@@ -135,6 +136,8 @@ Use `launch-critical-sweep` when the decision is go-live readiness or catastroph
 Use `cap` when the user wants checks, exact staging, commit, push, deploy watch, or "finish this safely."
 
 Use `cap-pr` when the user wants GitHub CI, review rules, or merge queues to gate a change before automatic merge and cleanup.
+
+Use `babysit` when the user says "babysit" or wants an existing or new PR watched, fixed and merged without the full `cap-pr` scope, worktree and cleanup checks.
 
 Use `handoff` when the user wants to wrap the session or create next-session continuity.
 
